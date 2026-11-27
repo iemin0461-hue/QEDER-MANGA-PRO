@@ -66,7 +66,9 @@ final class GlyphRenderer {
   if(n==0)return "Açık zemin yok";
   int gray=(int)(sum/n),fill=Color.rgb(gray,gray,gray);
   if(mask!=null)for(int k=0;k<clean.length;k++)if(mask[k])clean[k]=fill;
-  boolean[] auditFootprint=footprint;
+  boolean[] auditFootprint=footprint;boolean recovered=false;
+  Rect isolated=map.good(id)?new Rect(map.boxes.get(id)):null;
+  if(isolated!=null){if(!area.contains(isolated))isolated=null;else for(Rect neighbor:other)if(Rect.intersects(isolated,neighbor)){isolated=null;break;}}
   if(mask==null||!CleanAudit.verified(pixels,clean,footprint)){
    int[][] lineBoxes=new int[lines.size()][4];
    for(int i=0;i<lines.size();i++){Rect l=lines.get(i);lineBoxes[i]=new int[]{l.left-area.left,l.top-area.top,l.right-area.left,l.bottom-area.top};}
@@ -86,7 +88,8 @@ final class GlyphRenderer {
     mask=ComponentCleaner.select(pixels,w,h,footprint,envelope,blocked,lineHeight);
     if(mask==null&&precise&&(mapped||lines.size()>1)){
      boolean[] recovery=TextFootprint.grow(footprint,w,h,Math.min(20,Math.max(8,lineHeight/2)));
-     mask=StrokeRecovery.select(pixels,w,h,footprint,recovery,blocked,lineHeight);
+     boolean[] recoveryCore=isolated==null?footprint:TextFootprint.grow(footprint,w,h,Math.min(10,Math.max(4,lineHeight/4)));
+     mask=StrokeRecovery.select(pixels,w,h,recoveryCore,recovery,blocked,lineHeight);recovered=mask!=null;
     }
     if(mask==null)return "Bağlı harf temizleme güvenlik kontrolünü geçemedi";
     clean=pixels.clone();for(int k=0;k<clean.length;k++)if(mask[k])clean[k]=fill;
@@ -142,7 +145,7 @@ final class GlyphRenderer {
        int left=centersX[c]+dx-usable/2,top=centersY[c]+dy-lh/2;
        if(!InkMask.placementAt(safe,w,h,over,usable,lh,left,top))continue;
        if(verifier!=null){
-        Rect check=new Rect(bounds);check.inset(-4,-4);check.intersect(area);check.offset(-area.left,-area.top);
+        Rect check=new Rect(bounds);check.inset(-4,-4);if(recovered&&isolated!=null)check.union(isolated);check.intersect(area);check.offset(-area.left,-area.top);
         if(!verifier.clear(clean,w,h,check))return "Temizleme sonrası OCR: yazı kalmış veya doğrulama alınamadı";
        }
        int[] staged=current.clone();
