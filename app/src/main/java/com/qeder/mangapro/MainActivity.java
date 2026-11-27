@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class MainActivity extends Activity {
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private final AtomicBoolean cancelled=new AtomicBoolean();
- private volatile boolean busy=false;
+ private volatile boolean busy=false, translating=false;
  private Bitmap original, translated;
  private ImageView image;private TextView status,log;private ProgressBar progress;
  private Spinner language;private Button pick,run,save,toggle,stop,edit;
@@ -59,7 +59,7 @@ public class MainActivity extends Activity {
  Button button(LinearLayout row,String label,View.OnClickListener listener){
   Button b=new Button(this);b.setText(label);b.setTextSize(12);b.setOnClickListener(listener);row.addView(b,new LinearLayout.LayoutParams(0,-2,1));return b;
  }
- void controls(){pick.setEnabled(!busy);run.setEnabled(!busy&&original!=null);stop.setEnabled(busy);save.setEnabled(!busy&&translated!=null);toggle.setEnabled(!busy&&translated!=null);edit.setEnabled(!busy&&!regions.isEmpty());language.setEnabled(!busy);}
+ void controls(){pick.setEnabled(!busy);run.setEnabled(!busy&&original!=null);stop.setEnabled(busy&&translating);save.setEnabled(!busy&&translated!=null);toggle.setEnabled(!busy&&translated!=null);edit.setEnabled(!busy&&!regions.isEmpty());language.setEnabled(!busy);}
  void refreshImage(){image.setImageBitmap(showOriginal||translated==null?original:translated);}
  void open(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,101);}
  void export(){Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("image/png");i.putExtra(Intent.EXTRA_TITLE,"QEDER_Turkce.png");startActivityForResult(i,102);}
@@ -97,12 +97,12 @@ public class MainActivity extends Activity {
   }
  }
  void checkCancel() throws InterruptedException {if(cancelled.get()||Thread.currentThread().isInterrupted())throw new InterruptedException("İptal edildi");}
- void finish(String message){if(isDestroyed())return;busy=false;status.setText(message);controls();}
+ void finish(String message){if(isDestroyed())return;busy=false;translating=false;status.setText(message);controls();}
  void stage(String message,int percent){runOnUiThread(()->{if(!isDestroyed()){status.setText(message);progress.setProgress(percent);}});}
  void start(){
   if(busy||original==null)return;
   String code=codes[language.getSelectedItemPosition()];Bitmap input=original;
-  busy=true;cancelled.set(false);controls();progress.setProgress(0);
+  busy=true;translating=true;cancelled.set(false);controls();progress.setProgress(0);
   worker.execute(()->{
    TextRecognizer ocr=null;Translator translator=null;
    long start=System.nanoTime();
@@ -140,6 +140,7 @@ public class MainActivity extends Activity {
   Bitmap out=input.copy(Bitmap.Config.ARGB_8888,true);
   if(out==null)throw new IllegalStateException("Yetersiz bellek");
   for(Region r:found){
+   if(translating&&cancelled.get())throw new CancellationException();
    List<Rect> others=new ArrayList<>();
    for(Region other:found)if(other!=r)others.add(other.rect);
    r.applied=Quality.acceptable(r.confidence,r.angle,r.source,r.target)&&Renderer.apply(input,out,r.rect,r.target,others);

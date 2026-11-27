@@ -9,7 +9,7 @@ final class Renderer {
   Rect r=new Rect(bounds); r.inset(-4,-4);
   if(r.left<1||r.top<1||r.right>=source.getWidth()||r.bottom>=source.getHeight()||
       !Quality.safeArea(r.width(),r.height(),(long)source.getWidth()*source.getHeight()))return false;
-  for(Rect x:other) if(Rect.intersects(r,x))return false;
+  for(Rect x:other){Rect padded=new Rect(x);padded.inset(-4,-4);if(Rect.intersects(r,padded))return false;}
   int w=r.width(),h=r.height();int[] pixels=new int[w*h];source.getPixels(pixels,0,w,r.left,r.top,w,h);
   int ink=0;
   for(int y=0;y<h;y++)for(int x=0;x<w;x++){
