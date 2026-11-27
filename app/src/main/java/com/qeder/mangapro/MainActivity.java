@@ -39,7 +39,7 @@ public class MainActivity extends Activity {
   Region(Rect r){rect=new Rect(r);}
  }
  static final class Page {
-  final Uri uri;File output,cleanOutput;String state="Bekliyor";List<Region> regions=new ArrayList<>();
+  final Uri uri;File output,cleanOutput;String state="Bekliyor",languageCode;List<Region> regions=new ArrayList<>();
   Page(Uri u){uri=u;}
  }
  @Override public void onCreate(Bundle b){
@@ -208,11 +208,11 @@ public class MainActivity extends Activity {
       if(applied==0){
        // Keep previous successful output when a retry produces nothing.
        p.state="0/"+found.size()+" dizildi • kontrol gerekli";
-       if(p.output==null)p.regions=found;else p.state+=" • önceki PNG korundu";failed++;
+       if(p.output==null){p.regions=found;p.languageCode=code;}else p.state+=" • önceki PNG korundu";failed++;
       }else{
        File file=store(out),cleanFile;
        try{cleanFile=store(cleanPage);}catch(IOException ex){file.delete();throw ex;}
-       if(p.output!=null)p.output.delete();if(p.cleanOutput!=null)p.cleanOutput.delete();p.output=file;p.cleanOutput=cleanFile;p.regions=found;
+       if(p.output!=null)p.output.delete();if(p.cleanOutput!=null)p.cleanOutput.delete();p.output=file;p.cleanOutput=cleanFile;p.regions=found;p.languageCode=code;
        p.state=applied+"/"+found.size()+" OCR alanı temizlendi+dizildi";done++;
       }
      }catch(InterruptedException|CancellationException e){throw e;}
@@ -327,7 +327,7 @@ public class MainActivity extends Activity {
   }catch(RuntimeException e){out.recycle();throw e;}
  }
  boolean verifyClean(TextRecognizer verifier,int[] pixels,int w,int h,Rect box,float angle){
-  if(cancelled.get()||box.isEmpty()||box.left<0||box.top<0||box.right>w||box.bottom>h)return false;
+  if((translating&&cancelled.get())||box.isEmpty()||box.left<0||box.top<0||box.right>w||box.bottom>h)return false;
   int cw=box.width(),ch=box.height();if((long)cw*ch>250000)return false;
   int[] crop=new int[cw*ch];
   for(int y=0;y<ch;y++)System.arraycopy(pixels,(box.top+y)*w+box.left,crop,y*cw,cw);
@@ -418,12 +418,13 @@ public class MainActivity extends Activity {
    EditText tr=new EditText(this);tr.setHint("Türkçe");tr.setText(r.target);form.addView(tr);
    new AlertDialog.Builder(this).setTitle("OCR ve Türkçe").setView(form).setNegativeButton("Vazgeç",null).setPositiveButton("Uygula",(dialog,w)->{
     r.source=src.getText().toString();r.target=tr.getText().toString();r.confidence=1;r.reason="";busy=true;controls();Bitmap input=original;
-    worker.execute(()->{try{
-     Bitmap out=render(input,p.regions);int applied=0;for(Region x:p.regions)if(x.applied)applied++;
+    String code=p.languageCode==null?codes[language.getSelectedItemPosition()]:p.languageCode;
+    worker.execute(()->{TextRecognizer editOcr=null;try{
+     editOcr=recognizer(code);Bitmap out=render(input,p.regions,null,editOcr);int applied=0;for(Region x:p.regions)if(x.applied)applied++;
      if(applied==0){out.recycle();runOnUiThread(()->{report(p);finish("Dizgi güvenlik kontrolünü geçemedi");});return;}
      File file=store(out);if(p.output!=null)p.output.delete();p.output=file;if(p.cleanOutput!=null){p.cleanOutput.delete();p.cleanOutput=null;}p.state=applied+"/"+p.regions.size()+" dizildi";
      runOnUiThread(()->{if(isDestroyed())return;translated=out;showOriginal=false;refreshImage();report(p);refreshPages();finish("Düzenleme tamamlandı");});
-    }catch(Exception ex){runOnUiThread(()->finish("Düzenleme hatası: "+ex.getMessage()));}});
+    }catch(Exception ex){runOnUiThread(()->finish("Düzenleme hatası: "+ex.getMessage()));}finally{if(editOcr!=null)editOcr.close();}});
    }).show();
   }).show();
  }
