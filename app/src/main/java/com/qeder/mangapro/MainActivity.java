@@ -418,7 +418,7 @@ public class MainActivity extends Activity {
   else a.source+=(a.source.isEmpty()?"":" ")+b.source;
  }
  void report(Page p){
-  StringBuilder s=new StringBuilder(p.state).append('\n');for(Region r:p.regions)s.append(r.applied?"✓ ":"! "+r.reason+" • ").append(String.format(Locale.ROOT,"%.0f%% ",r.confidence*100)).append(r.source).append(" → ").append(r.target).append('\n');log.setText(s);
+  StringBuilder s=new StringBuilder(p.state).append('\n');for(Region r:p.regions)s.append(r.applied?"✓ ":"! "+r.reason+" • ").append(String.format(Locale.ROOT,"%.0f%% ",r.confidence*100)).append(r.source).append(" → ").append(r.target).append(r.fontPx>0?" • yazı "+r.fontPx+" px (alt sınır "+r.minFontPx+" px)":"").append('\n');log.setText(s);
  }
  void manualSelect(){
   Page p=current();if(busy||p==null||original==null)return;
