@@ -31,7 +31,7 @@ public class MainActivity extends Activity {
  private int active=0;
  private Bitmap original,translated;
  private ImageView image;private TextView status,log;private ProgressBar progress;
- private Spinner language,pageSpinner;private Button pick,run,save,toggle,stop,edit,batchSave,manual;
+ private Spinner language,pageSpinner;private Button pick,run,save,toggle,stop,edit,batchSave,manual,cleanView;
  private boolean showOriginal=false,updatingSpinner=false;
  private final String[] codes={"en","ja","ko","zh"};
  static final class Region {
@@ -39,13 +39,13 @@ public class MainActivity extends Activity {
   Region(Rect r){rect=new Rect(r);}
  }
  static final class Page {
-  final Uri uri;File output;String state="Bekliyor";List<Region> regions=new ArrayList<>();
+  final Uri uri;File output,cleanOutput;String state="Bekliyor";List<Region> regions=new ArrayList<>();
   Page(Uri u){uri=u;}
  }
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setBackgroundColor(0xff111827);
-  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC7");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
+  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC8");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
   status=new TextView(this);status.setTextColor(0xffd1d5db);status.setText("Bir veya daha fazla görsel seçin");root.addView(status);
   language=new Spinner(this);language.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"İngilizce → Türkçe","Japonca → Türkçe","Korece → Türkçe","Çince → Türkçe"}));root.addView(language);
   pageSpinner=new Spinner(this);root.addView(pageSpinner);
@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
   toggle=button(actions2,"Önce / sonra",v->{showOriginal=!showOriginal;refreshImage();});
   edit=button(actions2,"Metin düzenle",v->editRegion());save=button(actions2,"PNG kaydet",v->export());
   LinearLayout actions3=new LinearLayout(this);root.addView(actions3);batchSave=button(actions3,"Tüm PNG kaydet",v->exportAll());manual=button(actions3,"Balon elle seç",v->manualSelect());
+  LinearLayout diagnostics=new LinearLayout(this);root.addView(diagnostics);cleanView=button(diagnostics,"Temizliği gör / kaydet",v->showClean());
   progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);root.addView(progress);
   image=new ImageView(this);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setBackgroundColor(0xff080b11);
   root.addView(image,new LinearLayout.LayoutParams(-1,0,1));
@@ -73,6 +74,7 @@ public class MainActivity extends Activity {
   Page p=current();boolean ready=p!=null&&p.output!=null&&p.output.isFile();
   pick.setEnabled(!busy);run.setEnabled(!busy&&!pages.isEmpty());stop.setEnabled(busy&&translating);
   save.setEnabled(!busy&&ready);toggle.setEnabled(!busy&&translated!=null);edit.setEnabled(!busy&&p!=null&&original!=null&&!p.regions.isEmpty());
+  cleanView.setEnabled(!busy&&p!=null&&p.cleanOutput!=null&&p.cleanOutput.isFile());
   manual.setEnabled(!busy&&p!=null&&original!=null);language.setEnabled(!busy);pageSpinner.setEnabled(!busy&&!pages.isEmpty());
   boolean any=false;for(Page x:pages)if(x.output!=null&&x.output.isFile()){any=true;break;}batchSave.setEnabled(!busy&&any);
  }
@@ -96,11 +98,14 @@ public class MainActivity extends Activity {
    if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++){Uri u=data.getClipData().getItemAt(i).getUri();if(u!=null)selected.add(u);}
    if(uri!=null)selected.add(uri);if(selected.isEmpty())return;
    clearPreview();
-   for(Page p:pages)if(p.output!=null)p.output.delete();
+   for(Page p:pages){if(p.output!=null)p.output.delete();if(p.cleanOutput!=null)p.cleanOutput.delete();}
    pages.clear();for(Uri u:selected)pages.add(new Page(u));active=0;refreshPages();preview(0);
   }else if(request==102&&uri!=null&&current()!=null&&current().output!=null){
    File source=current().output;busy=true;controls();
    worker.execute(()->{try{copyTo(source,uri);runOnUiThread(()->finish("PNG kaydedildi. Orijinal değişmedi."));}catch(Exception ex){runOnUiThread(()->finish("Kaydetme hatası: "+ex.getMessage()));}});
+  }else if(request==104&&uri!=null&&current()!=null&&current().cleanOutput!=null){
+   File source=current().cleanOutput;busy=true;controls();
+   worker.execute(()->{try{copyTo(source,uri);runOnUiThread(()->finish("Temizleme görüntüsü kaydedildi"));}catch(Exception ex){runOnUiThread(()->finish("Kaydetme hatası: "+ex.getMessage()));}});
   }else if(request==103&&uri!=null){
    List<Page> batch=new ArrayList<>(pages);busy=true;controls();
    worker.execute(()->{
@@ -118,6 +123,22 @@ public class MainActivity extends Activity {
     runOnUiThread(()->finish(message));
    });
   }
+ }
+ void showClean(){
+  Page p=current();if(busy||p==null||p.cleanOutput==null)return;
+  busy=true;controls();
+  worker.execute(()->{
+   Bitmap b=BitmapFactory.decodeFile(p.cleanOutput.getAbsolutePath());
+   runOnUiThread(()->{
+    if(isDestroyed()){if(b!=null)b.recycle();return;}
+    if(b==null){finish("Temizleme görüntüsü açılamadı");return;}
+    ImageView view=new ImageView(this);view.setScaleType(ImageView.ScaleType.FIT_CENTER);view.setAdjustViewBounds(true);view.setImageBitmap(b);
+    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Türkçe dizgiden önce • temizleme").setMessage("Yalnızca başarılı otomatik bölgeler temizlenir. Kalan İngilizce metinler başarısız veya OCR tarafından bulunmamış olabilir.").setView(view).setNegativeButton("Kapat",null).setPositiveButton("PNG kaydet",(d,n)->{
+     Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("image/png");i.putExtra(Intent.EXTRA_TITLE,"QEDER_Temiz_"+(active+1)+".png");startActivityForResult(i,104);
+    }).create();
+    dialog.setOnDismissListener(d->{view.setImageDrawable(null);b.recycle();finish("Temizleme önizlemesi kapandı");});dialog.show();
+   });
+  });
  }
  void copyTo(File source,Uri dest)throws IOException{
   try(InputStream in=new FileInputStream(source);OutputStream out=getContentResolver().openOutputStream(dest)){
@@ -164,7 +185,7 @@ public class MainActivity extends Activity {
     ocr=recognizer(code);translator=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(code).setTargetLanguage(TranslateLanguage.TURKISH).build());
     Tasks.await(translator.downloadModelIfNeeded(new DownloadConditions.Builder().build()),300,TimeUnit.SECONDS);checkCancel();
     for(int index=0;index<batch.size();index++){
-     checkCancel();Page p=batch.get(index);final int n=index;Bitmap src=null,out=null;
+     checkCancel();Page p=batch.get(index);final int n=index;Bitmap src=null,out=null,cleanPage=null;
      try{
       stage("Sayfa "+(index+1)+"/"+batch.size()+" • OCR",100*index/batch.size());
       src=decode(p.uri);
@@ -182,19 +203,21 @@ public class MainActivity extends Activity {
        }else r.reason="OCR güveni düşük";
        stage("Sayfa "+(index+1)+"/"+batch.size()+" • Metin "+(j+1)+"/"+found.size(),(100*index+100*(j+1)/Math.max(1,found.size()))/batch.size());
       }
-      checkCancel();out=render(src,found);checkCancel();
+      checkCancel();cleanPage=src.copy(Bitmap.Config.ARGB_8888,true);if(cleanPage==null)throw new IOException("Temizleme görüntüsü için bellek yetersiz");out=render(src,found,cleanPage);checkCancel();
       int applied=0;for(Region r:found)if(r.applied)applied++;
       if(applied==0){
        // Keep previous successful output when a retry produces nothing.
        p.state="0/"+found.size()+" dizildi • kontrol gerekli";
        if(p.output==null)p.regions=found;else p.state+=" • önceki PNG korundu";failed++;
       }else{
-       File file=store(out);if(p.output!=null)p.output.delete();p.output=file;p.regions=found;
-       p.state=applied+"/"+found.size()+" dizildi";done++;
+       File file=store(out),cleanFile;
+       try{cleanFile=store(cleanPage);}catch(IOException ex){file.delete();throw ex;}
+       if(p.output!=null)p.output.delete();if(p.cleanOutput!=null)p.cleanOutput.delete();p.output=file;p.cleanOutput=cleanFile;p.regions=found;
+       p.state=applied+"/"+found.size()+" OCR alanı temizlendi+dizildi";done++;
       }
      }catch(InterruptedException|CancellationException e){throw e;}
      catch(Exception ex){p.state="Hata: "+String.valueOf(ex.getMessage());failed++;}
-     finally{if(src!=null)src.recycle();if(out!=null)out.recycle();}
+     finally{if(src!=null)src.recycle();if(out!=null)out.recycle();if(cleanPage!=null)cleanPage.recycle();}
      runOnUiThread(()->{if(!isDestroyed()){active=n;refreshPages();report(batch.get(n));}});
     }
    }catch(Exception e){final String msg=cancelled.get()?"İptal edildi; tamamlanan sayfalar korundu.":"İşlem durdu: "+e.getMessage();runOnUiThread(()->{if(!isDestroyed()){finish(msg);refreshPages();if(!pages.isEmpty())preview(active);}});return;}
@@ -284,7 +307,8 @@ public class MainActivity extends Activity {
   int overlap=Math.min(a.right,b.right)-Math.max(a.left,b.left);
   return gap>=-h/2&&gap<=h&&overlap>=Math.min(a.width(),b.width())/4;
  }
- Bitmap render(Bitmap src,List<Region> found){
+ Bitmap render(Bitmap src,List<Region> found){return render(src,found,null);}
+ Bitmap render(Bitmap src,List<Region> found,Bitmap cleanPage){
   Bitmap out=src.copy(Bitmap.Config.ARGB_8888,true);if(out==null)throw new IllegalStateException("Yetersiz bellek");
   try{
    BalloonMap map=new BalloonMap(src);
@@ -295,7 +319,7 @@ public class MainActivity extends Activity {
     if(r.manualBox!=null){r.applied=ManualRenderer.apply(out,r.manualBox,r.target);r.reason=r.applied?"":"Elle seçilen alana metin sığmadı";continue;}
     if(!Quality.acceptable(r.confidence,(map.good(r.balloonId)||r.source.length()<=8)?0:r.angle,r.source,r.target)){if(r.reason.isEmpty())r.reason=Math.abs(r.angle)>12?"Eğimli metin: "+Math.round(Math.abs(r.angle))+"° • elle balon seçilebilir":"Çeviri veya güven kontrolü";continue;}
     Rect balloon=map.good(r.balloonId)?map.boxes.get(r.balloonId):null;
-    r.reason=GlyphRenderer.apply(src,out,r.rect,r.lines,r.target,other,balloon,map,r.balloonId);
+    r.reason=GlyphRenderer.apply(src,out,cleanPage,r.rect,r.lines,r.target,other,balloon,map,r.balloonId);
     r.applied=r.reason.isEmpty();
    }
    return out;
@@ -357,7 +381,7 @@ public class MainActivity extends Activity {
   worker.execute(()->{
    try{
     File output=store(candidate);
-    if(p.output!=null)p.output.delete();p.output=output;
+    if(p.output!=null)p.output.delete();p.output=output;if(p.cleanOutput!=null){p.cleanOutput.delete();p.cleanOutput=null;}
     p.regions.removeIf(x->x.manualBox==null&&box.contains(x.rect));
     Region region=new Region(box);region.manualBox=new Rect(box);region.source="[Elle seçildi]";region.target=target;region.confidence=1;region.applied=true;p.regions.add(region);
     int applied=0;for(Region x:p.regions)if(x.applied)applied++;
@@ -378,7 +402,7 @@ public class MainActivity extends Activity {
     worker.execute(()->{try{
      Bitmap out=render(input,p.regions);int applied=0;for(Region x:p.regions)if(x.applied)applied++;
      if(applied==0){out.recycle();runOnUiThread(()->{report(p);finish("Dizgi güvenlik kontrolünü geçemedi");});return;}
-     File file=store(out);if(p.output!=null)p.output.delete();p.output=file;p.state=applied+"/"+p.regions.size()+" dizildi";
+     File file=store(out);if(p.output!=null)p.output.delete();p.output=file;if(p.cleanOutput!=null){p.cleanOutput.delete();p.cleanOutput=null;}p.state=applied+"/"+p.regions.size()+" dizildi";
      runOnUiThread(()->{if(isDestroyed())return;translated=out;showOriginal=false;refreshImage();report(p);refreshPages();finish("Düzenleme tamamlandı");});
     }catch(Exception ex){runOnUiThread(()->finish("Düzenleme hatası: "+ex.getMessage()));}});
    }).show();

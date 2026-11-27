@@ -10,18 +10,18 @@ final class GlyphRenderer {
   int[] h=new int[lines.size()];for(int i=0;i<h.length;i++)h[i]=Math.min(lines.get(i).height(),lines.get(i).width());
   Arrays.sort(h);return Math.max(8,h[h.length/2]);
  }
- static String apply(Bitmap source,Bitmap result,Rect bounds,List<Rect> lines,String text,List<Rect> other,Rect balloon,BalloonMap map,int id){
+ static String apply(Bitmap source,Bitmap result,Bitmap cleanedPage,Rect bounds,List<Rect> lines,String text,List<Rect> other,Rect balloon,BalloonMap map,int id){
   int lineHeight=typicalHeight(lines,bounds);
   Set<String> reasons=new LinkedHashSet<>();
   for(int pad:new int[]{Math.min(90,Math.max(12,lineHeight*2)),Math.max(8,lineHeight),Math.max(4,lineHeight/2),4}){
-   String reason=attempt(source,result,bounds,lines,text,other,balloon,pad,map,id);
+   String reason=attempt(source,result,cleanedPage,bounds,lines,text,other,balloon,pad,map,id);
    if(reason.isEmpty())return "";
    reasons.add(reason);
-   if(balloon!=null){reason=attempt(source,result,bounds,lines,text,other,null,pad,map,id);if(reason.isEmpty())return "";reasons.add(reason);}
+   if(balloon!=null){reason=attempt(source,result,cleanedPage,bounds,lines,text,other,null,pad,map,id);if(reason.isEmpty())return "";reasons.add(reason);}
   }
   return String.join(" / ",reasons);
  }
- private static String attempt(Bitmap source,Bitmap result,Rect bounds,List<Rect> lines,String text,List<Rect> other,Rect balloon,int pad,BalloonMap map,int id){
+ private static String attempt(Bitmap source,Bitmap result,Bitmap cleanedPage,Rect bounds,List<Rect> lines,String text,List<Rect> other,Rect balloon,int pad,BalloonMap map,int id){
   if(lines.isEmpty()||bounds.isEmpty())return "OCR geometrisi boş";
   int lineHeight=typicalHeight(lines,bounds);
   Rect area=new Rect(bounds);area.inset(-pad,-pad);
@@ -40,22 +40,33 @@ final class GlyphRenderer {
    for(int y=c.top;y<c.bottom;y++)Arrays.fill(core,(y-area.top)*w+c.left-area.left,(y-area.top)*w+c.right-area.left,true);
    for(int y=b.top;y<b.bottom;y++)Arrays.fill(allowed,(y-area.top)*w+b.left-area.left,(y-area.top)*w+b.right-area.left,true);
   }
+  boolean[] footprint=core.clone(),blocked=new boolean[w*h];
   for(Rect otherBox:other){
    Rect b=new Rect(otherBox);
    if(!b.intersect(area))continue;
    for(int y=b.top;y<b.bottom;y++)for(int x=b.left;x<b.right;x++){
-    int k=(y-area.top)*w+x-area.left;core[k]=false;allowed[k]=false;
+    int k=(y-area.top)*w+x-area.left;core[k]=false;allowed[k]=false;blocked[k]=true;
    }
   }
   boolean mapped=map.good(id);int[] labels=null;
   if(mapped){labels=new int[w*h];for(int y=0;y<h;y++)for(int x=0;x<w;x++)labels[y*w+x]=map.at(area.left+x,area.top+y);}
   boolean[] mask=mapped?BalloonInk.select(pixels,labels,id,w,h,core,allowed):InkMask.select(pixels,w,h,core,allowed);
-  if(mask==null)return mapped?"Balon harf maskesi eksik veya sınırla birleşik":"Harf maskesi reddedildi";
   int[] clean=pixels.clone();long sum=0;int n=0;
   for(int k=0;k<pixels.length;k++)if(allowed[k]&&Quality.lightBackground(pixels[k])){sum+=(Color.red(pixels[k])+Color.green(pixels[k])+Color.blue(pixels[k]))/3;n++;}
   if(n==0)return "Açık zemin yok";
   int gray=(int)(sum/n),fill=Color.rgb(gray,gray,gray);
-  for(int k=0;k<clean.length;k++)if(mask[k]){if(current[k]!=pixels[k])return "Önceki dizgiyle çakışma";clean[k]=fill;}
+  if(mask!=null)for(int k=0;k<clean.length;k++)if(mask[k])clean[k]=fill;
+  if(mask==null||!CleanAudit.verified(pixels,clean,footprint)){
+   int[][] lineBoxes=new int[lines.size()][4];
+   for(int i=0;i<lines.size();i++){Rect l=lines.get(i);lineBoxes[i]=new int[]{l.left-area.left,l.top-area.top,l.right-area.left,l.bottom-area.top};}
+   for(int k=0;k<blocked.length;k++)if(current[k]!=pixels[k])blocked[k]=true;
+   mask=WhitePatch.select(pixels,w,h,lineBoxes,blocked);
+   if(mask==null)return "Temizleme doğrulanmadı: harf/sınır/örtüşme";
+   clean=pixels.clone();
+   for(int k=0;k<clean.length;k++)if(mask[k])clean[k]=fill;
+  }
+  if(!CleanAudit.verified(pixels,clean,footprint))return "Eski koyu piksel kaldı: "+CleanAudit.residual(pixels,clean,footprint);
+  for(int k=0;k<clean.length;k++)if(mask[k]&&current[k]!=pixels[k])return "Önceki dizgiyle çakışma";
   // Protected pixels include neighboring OCR and previous overlays.
   int[] safe=clean.clone();
   for(int k=0;k<safe.length;k++)if(current[k]!=pixels[k]||(mapped&&labels[k]!=id&&!mask[k]))safe[k]=Color.BLACK;
@@ -91,6 +102,11 @@ final class GlyphRenderer {
        if(!InkMask.placementAt(safe,w,h,over,usable,lh,left,top))continue;
        for(int k=0;k<current.length;k++)if(mask[k])current[k]=clean[k];
        result.setPixels(current,0,w,area.left,area.top,w,h);
+       if(cleanedPage!=null){
+        int[] snapshot=new int[w*h];cleanedPage.getPixels(snapshot,0,w,area.left,area.top,w,h);
+        for(int k=0;k<snapshot.length;k++)if(mask[k])snapshot[k]=clean[k];
+        cleanedPage.setPixels(snapshot,0,w,area.left,area.top,w,h);
+       }
        Rect dest=new Rect(area.left+left,area.top+top,area.left+left+usable,area.top+top+lh);
        new Canvas(result).drawBitmap(overlay,null,dest,null);
        return "";
