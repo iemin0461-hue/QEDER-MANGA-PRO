@@ -1,10 +1,12 @@
-# Android 1.0 RC3 — çoklu sayfa ve satır maskeleri
+# Android 1.0 RC4 — çoklu sayfa ve satır maskeleri
 - Android 9 ve üzeri. Bilgisayarsız; ML Kit OCR paketleri APK içinde, çeviri dil paketleri ilk kullanımda Wi-Fi veya mobil veri üzerinden indirilir (operatör veri ücreti uygulanabilir). Sonrasında yerel çeviri mümkündür. Google ML Kit, üretken Ollama veya manga-özel OCR değildir; bağlam kalitesi garanti edilmez.
 - Çoklu görsel seçme, sırayla çeviri, sayfa seçimi ve toplu PNG klasörüne kaydetme, dört kaynak dil seçimi, OCR güven/ açı kontrolü, Türkçe çeviri, güvenli beyaz alanlarda otomatik dizgi, öncesi/sonrası, manuel metin düzeltme, PNG dışa aktarma. Kaynak dosya hiçbir zaman yazılmaz. Büyük görseller küçültülmeden reddedilir.
 - Düşük güvenli, eğimli, renkli, taşan veya komşu OCR alanına yaklaşan bölgeler korunur. Basit beyaz alan kontrolü çizim güvenliğini garanti etmez; tüm çıktı gözle incelenmelidir. Balon sınıflandırma, gelişmiş inpainting, arşiv/PDF, bağımsız ikinci çeviri denetimi ve Ollama henüz yoktur. İptal aktif ML Kit çağrısının bitmesini bekleyebilir.
-- Actions > QEDER Android APK > başarılı çalışma > Artifacts > QEDER-Manga-Pro-Android-RC3. ZIP içindeki APK test imzasıyla imzalıdır, kalıcı yayın anahtarı değildir. Cihaz testi ve gerçek manga yüzde 100/200 kalite kontrolü yapılmadan üretim onayı verilmez.
+- Actions > QEDER Android APK > başarılı çalışma > Artifacts > QEDER-Manga-Pro-Android-RC4. ZIP içindeki APK test imzasıyla imzalıdır, kalıcı yayın anahtarı değildir. Cihaz testi ve gerçek manga yüzde 100/200 kalite kontrolü yapılmadan üretim onayı verilmez.
 - ML Kit: https://developers.google.com/ml-kit/vision/text-recognition/v2/android ; https://developers.google.com/ml-kit/language/translation/android
 
 - RC2: OCR satırları geometrik yakınlığa göre birleştirilir; düşük güvenli OCR alanları sınırlı büyütülmüş kırpımla tekrar denenir. Açık gri/beyaz alanlarda satır maskesi kullanılır; koyu veya renkli çizim, eğik yazı ve taşma riskinde orijinal korunur. RC2 yönteminde gerçek balon segmentasyonu yoktu; RC3 sezgisel kapalı balon algılaması ekler. Sıra seçici tarafından iletilen sıradır. Geçici çıktılar uygulama önbelleğinde tutulur; dışa aktarılmadıkça kalıcı değildir. İlk model indirmesi mobil veri ile yapılabilir.
 
 - RC3: Kapalı, açık renkli bağlı bileşenlere göre OCR parçalarını birleştirir ve balon içi güvenli dizgi alanı arar. Açık/kenara taşan veya karmaşık balonlarda RC2 yöntemi kullanılır. Bu sezgisel yöntem çizim güvenliğini garanti etmez; gerçek sayfa testi gereklidir.
+
+- RC4: Bağlı koyu piksel bileşenleri OCR maskesi içinde temizlenir. Maskeden dışarı uzanan çizgiler korunur. Türkçe yazının boyadığı pikseller ve yakın çevresi ayrı kontrol edilir; eski dikdörtgen tabanlı renderer aktif değildir. Bu yöntem hâlâ sezgiseldir; tam balon ayrımı ve gerçek manga kalite garantisi yoktur.

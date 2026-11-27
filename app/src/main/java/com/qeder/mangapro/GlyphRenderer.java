@@ -1,0 +1,85 @@
+package com.qeder.mangapro;
+import android.graphics.*;
+import android.graphics.text.LineBreaker;
+import android.text.*;
+import java.util.*;
+
+final class GlyphRenderer {
+ static boolean apply(Bitmap source,Bitmap result,Rect bounds,List<Rect> lines,String text,List<Rect> other,Rect balloon){
+  if(lines.isEmpty()||bounds.isEmpty())return false;
+  int lineHeight=Math.max(8,bounds.height()/Math.max(1,lines.size()));
+  int pad=Math.min(90,Math.max(12,lineHeight*2));
+  Rect area=new Rect(bounds);area.inset(-pad,-pad);
+  if(balloon!=null){Rect expanded=new Rect(balloon);expanded.inset(-2,-2);area.union(expanded);}
+  if(!area.intersect(0,0,source.getWidth(),source.getHeight()))return false;
+  int w=area.width(),h=area.height();
+  if(!Quality.safeArea(w,h,(long)source.getWidth()*source.getHeight()))return false;
+  int[] pixels=new int[w*h],current=new int[w*h];
+  source.getPixels(pixels,0,w,area.left,area.top,w,h);result.getPixels(current,0,w,area.left,area.top,w,h);
+  boolean[] core=new boolean[w*h],allowed=new boolean[w*h];
+  for(Rect line:lines){
+   Rect c=new Rect(line);c.inset(-1,-1);
+   if(!area.contains(c))return false;
+   Rect b=new Rect(line);b.inset(-Math.max(3,lineHeight/5),-Math.max(3,lineHeight/5));
+   if(!b.intersect(area))return false;
+   for(int y=c.top;y<c.bottom;y++)Arrays.fill(core,(y-area.top)*w+c.left-area.left,(y-area.top)*w+c.right-area.left,true);
+   for(int y=b.top;y<b.bottom;y++)Arrays.fill(allowed,(y-area.top)*w+b.left-area.left,(y-area.top)*w+b.right-area.left,true);
+  }
+  for(Rect otherBox:other){
+   Rect b=new Rect(otherBox);b.inset(-2,-2);
+   if(!b.intersect(area))continue;
+   for(int y=b.top;y<b.bottom;y++)for(int x=b.left;x<b.right;x++){
+    int k=(y-area.top)*w+x-area.left;if(core[k])return false;allowed[k]=false;
+   }
+  }
+  boolean[] mask=InkMask.select(pixels,w,h,core,allowed);if(mask==null)return false;
+  int[] clean=pixels.clone();long sum=0;int n=0;
+  for(int k=0;k<pixels.length;k++)if(allowed[k]&&Quality.lightBackground(pixels[k])){sum+=(Color.red(pixels[k])+Color.green(pixels[k])+Color.blue(pixels[k]))/3;n++;}
+  if(n==0)return false;
+  int gray=(int)(sum/n),fill=Color.rgb(gray,gray,gray);
+  for(int k=0;k<clean.length;k++)if(mask[k]){if(current[k]!=pixels[k])return false;clean[k]=fill;}
+  // Protected pixels include neighboring OCR and previous overlays.
+  int[] safe=clean.clone();
+  for(int k=0;k<safe.length;k++)if(current[k]!=pixels[k])safe[k]=Color.BLACK;
+  for(Rect otherBox:other){
+   Rect b=new Rect(otherBox);b.inset(-2,-2);if(!b.intersect(area))continue;
+   for(int y=b.top;y<b.bottom;y++)Arrays.fill(safe,(y-area.top)*w+b.left-area.left,(y-area.top)*w+b.right-area.left,Color.BLACK);
+  }
+  Bitmap overlay=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+  try{
+   Canvas canvas=new Canvas(overlay);TextPaint paint=new TextPaint(Paint.ANTI_ALIAS_FLAG);paint.setColor(Color.BLACK);paint.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));
+   int cx=bounds.centerX()-area.left,cy=bounds.centerY()-area.top;
+   int maxWidth=balloon==null?Math.min(w-8,bounds.width()+lineHeight):Math.min(w-8,balloon.width()-6);
+   int maxHeight=balloon==null?Math.min(h-8,bounds.height()+lineHeight):Math.min(h-8,balloon.height()-6);
+   int[] over=new int[w*h];int tries=0;
+   for(int size=Math.min(80,lineHeight+2);size>=8;size--){
+    paint.setTextSize(size);
+    for(int pct:new int[]{95,80,65,50}){
+     int usable=maxWidth*pct/100;if(usable<12)continue;
+     StaticLayout layout=StaticLayout.Builder.obtain(text,0,text.length(),paint,usable).setAlignment(Layout.Alignment.ALIGN_CENTER).setIncludePad(true).setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE).setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE).build();
+     if(layout.getHeight()>maxHeight)continue;
+     boolean fits=true;
+     for(int i=0;i<layout.getLineCount();i++){
+      int end=layout.getLineEnd(i);
+      if(layout.getLineWidth(i)>usable||(end<text.length()&&end>0&&!Character.isWhitespace(text.charAt(end-1))&&!Character.isWhitespace(text.charAt(end))))fits=false;
+     }
+     if(!fits)continue;
+     for(int dy:new int[]{0,-lineHeight/2,lineHeight/2})for(int dx:new int[]{0,-lineHeight/2,lineHeight/2}){
+      if(++tries>180)return false;
+      int left=cx+dx-usable/2,top=cy+dy-layout.getHeight()/2;
+      if(left<2||top<2||left+usable>w-2||top+layout.getHeight()>h-2)continue;
+      overlay.eraseColor(Color.TRANSPARENT);int save=canvas.save();canvas.translate(left,top);layout.draw(canvas);canvas.restoreToCount(save);
+      overlay.getPixels(over,0,w,0,0,w,h);
+      if(!InkMask.placementSafe(safe,over,pixels,w,h))continue;
+      // Write only the erased strokes and rendered glyphs, retaining every other pixel.
+      for(int k=0;k<current.length;k++)if(mask[k])current[k]=clean[k];
+      result.setPixels(current,0,w,area.left,area.top,w,h);
+      new Canvas(result).drawBitmap(overlay,area.left,area.top,null);
+      return true;
+     }
+    }
+   }
+  }finally{overlay.recycle();}
+  return false;
+ }
+}

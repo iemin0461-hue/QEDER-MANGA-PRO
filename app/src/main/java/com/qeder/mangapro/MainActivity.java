@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setBackgroundColor(0xff111827);
-  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC3");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
+  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC4");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
   status=new TextView(this);status.setTextColor(0xffd1d5db);status.setText("Bir veya daha fazla görsel seçin");root.addView(status);
   language=new Spinner(this);language.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"İngilizce → Türkçe","Japonca → Türkçe","Korece → Türkçe","Çince → Türkçe"}));root.addView(language);
   pageSpinner=new Spinner(this);root.addView(pageSpinner);
@@ -215,6 +215,7 @@ public class MainActivity extends Activity {
   Map<Integer,List<Region>> groups=new LinkedHashMap<>();List<Region> merged=new ArrayList<>();
   for(Region r:found){
    int id=map.identify(r.rect);
+   if(id==0){int voted=0;boolean conflict=false;for(Rect line:r.lines){int v=map.identify(line);if(v>0){if(voted!=0&&voted!=v)conflict=true;voted=v;}}if(!conflict)id=voted;}
    if(id==0||r.angle>12){merged.add(r);continue;}
    groups.computeIfAbsent(id,k->new ArrayList<>()).add(r);
   }
@@ -236,7 +237,7 @@ public class MainActivity extends Activity {
   // Retry uncertain OCR with a crop; retain original coordinates for erasing.
   int retries=0;
   for(Region r:found){
-   checkCancel();if(r.confidence>=.65f||retries>=24||r.rect.width()<8||r.rect.height()<8||r.angle>12)continue;
+   checkCancel();if((r.confidence>=.75f&&!r.source.endsWith("-"))||retries>=24||r.rect.width()<8||r.rect.height()<8||r.angle>12)continue;
    Rect crop=new Rect(r.rect);crop.inset(-3,-3);if(!crop.intersect(0,0,src.getWidth(),src.getHeight()))continue;
    if((long)crop.width()*crop.height()>250000)continue;
    retries++;Bitmap raw=Bitmap.createBitmap(src,crop.left,crop.top,crop.width(),crop.height());Bitmap scaled=null;
@@ -265,7 +266,8 @@ public class MainActivity extends Activity {
     List<Rect> other=new ArrayList<>();for(Region x:found)if(x!=r)other.add(x.rect);
     r.applied=false;
     if(!Quality.acceptable(r.confidence,r.angle,r.source,r.target)){if(r.reason.isEmpty())r.reason="Çeviri veya güven kontrolü";continue;}
-    r.applied=(r.balloonId>0&&Renderer.applyBalloon(src,out,map,r.balloonId,r.rect,r.lines,r.target,other))||Renderer.apply(src,out,r.rect,r.lines,r.target,other);
+    Rect balloon=map.good(r.balloonId)?map.boxes.get(r.balloonId):null;
+    r.applied=GlyphRenderer.apply(src,out,r.rect,r.lines,r.target,other,balloon);
     r.reason=r.applied?"":"Balon/taşma/çizim güvenliği";
    }
    return out;
