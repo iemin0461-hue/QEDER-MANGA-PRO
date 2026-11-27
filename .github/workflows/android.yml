@@ -37,11 +37,11 @@ jobs:
       - name: Verify signature
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk QEDER_Manga_Pro_Android_RC4.apk
+          cp app/build/outputs/apk/debug/app-debug.apk QEDER_Manga_Pro_Android_RC5.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: QEDER-Manga-Pro-Android-RC4
-          path: QEDER_Manga_Pro_Android_RC4.apk
+          name: QEDER-Manga-Pro-Android-RC5
+          path: QEDER_Manga_Pro_Android_RC5.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:

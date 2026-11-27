@@ -31,11 +31,11 @@ public class MainActivity extends Activity {
  private int active=0;
  private Bitmap original,translated;
  private ImageView image;private TextView status,log;private ProgressBar progress;
- private Spinner language,pageSpinner;private Button pick,run,save,toggle,stop,edit,batchSave;
+ private Spinner language,pageSpinner;private Button pick,run,save,toggle,stop,edit,batchSave,manual;
  private boolean showOriginal=false,updatingSpinner=false;
  private final String[] codes={"en","ja","ko","zh"};
  static final class Region {
-  Rect rect;List<Rect> lines=new ArrayList<>();String source="",target="",reason="";float confidence,angle;int balloonId;boolean applied;
+  Rect rect;List<Rect> lines=new ArrayList<>();String source="",target="",reason="";float confidence,angle;int balloonId;boolean applied;Rect manualBox;
   Region(Rect r){rect=new Rect(r);}
  }
  static final class Page {
@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setBackgroundColor(0xff111827);
-  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC4");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
+  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC5");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
   status=new TextView(this);status.setTextColor(0xffd1d5db);status.setText("Bir veya daha fazla görsel seçin");root.addView(status);
   language=new Spinner(this);language.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"İngilizce → Türkçe","Japonca → Türkçe","Korece → Türkçe","Çince → Türkçe"}));root.addView(language);
   pageSpinner=new Spinner(this);root.addView(pageSpinner);
@@ -58,7 +58,7 @@ public class MainActivity extends Activity {
   LinearLayout actions2=new LinearLayout(this);root.addView(actions2);
   toggle=button(actions2,"Önce / sonra",v->{showOriginal=!showOriginal;refreshImage();});
   edit=button(actions2,"Metin düzenle",v->editRegion());save=button(actions2,"PNG kaydet",v->export());
-  LinearLayout actions3=new LinearLayout(this);root.addView(actions3);batchSave=button(actions3,"Tüm PNG dosyalarını kaydet",v->exportAll());
+  LinearLayout actions3=new LinearLayout(this);root.addView(actions3);batchSave=button(actions3,"Tüm PNG kaydet",v->exportAll());manual=button(actions3,"Balon elle seç",v->manualSelect());
   progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);root.addView(progress);
   image=new ImageView(this);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setBackgroundColor(0xff080b11);
   root.addView(image,new LinearLayout.LayoutParams(-1,0,1));
@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
   Page p=current();boolean ready=p!=null&&p.output!=null&&p.output.isFile();
   pick.setEnabled(!busy);run.setEnabled(!busy&&!pages.isEmpty());stop.setEnabled(busy&&translating);
   save.setEnabled(!busy&&ready);toggle.setEnabled(!busy&&translated!=null);edit.setEnabled(!busy&&p!=null&&original!=null&&!p.regions.isEmpty());
-  language.setEnabled(!busy);pageSpinner.setEnabled(!busy&&!pages.isEmpty());
+  manual.setEnabled(!busy&&p!=null&&original!=null);language.setEnabled(!busy);pageSpinner.setEnabled(!busy&&!pages.isEmpty());
   boolean any=false;for(Page x:pages)if(x.output!=null&&x.output.isFile()){any=true;break;}batchSave.setEnabled(!busy&&any);
  }
  void refreshImage(){image.setImageBitmap(showOriginal||translated==null?original:translated);}
@@ -165,10 +165,10 @@ public class MainActivity extends Activity {
       List<Region> found=detect(ocr,src,code);checkCancel();
       for(int j=0;j<found.size();j++){
        checkCancel();Region r=found.get(j);
-       if(r.confidence>=.50f&&r.angle<=12){
+       if(r.confidence>=.50f){
         try{r.target=Tasks.await(translator.translate(r.source),45,TimeUnit.SECONDS);}
         catch(ExecutionException|TimeoutException ex){r.reason="Çeviri alınamadı";}
-       }else r.reason="OCR güveni düşük veya eğimli";
+       }else r.reason="OCR güveni düşük";
        stage("Sayfa "+(index+1)+"/"+batch.size()+" • Metin "+(j+1)+"/"+found.size(),(100*index+100*(j+1)/Math.max(1,found.size()))/batch.size());
       }
       checkCancel();out=render(src,found);checkCancel();
@@ -265,10 +265,11 @@ public class MainActivity extends Activity {
     if(translating&&cancelled.get())throw new CancellationException();
     List<Rect> other=new ArrayList<>();for(Region x:found)if(x!=r)other.add(x.rect);
     r.applied=false;
-    if(!Quality.acceptable(r.confidence,r.angle,r.source,r.target)){if(r.reason.isEmpty())r.reason="Çeviri veya güven kontrolü";continue;}
+    if(r.manualBox!=null){r.applied=ManualRenderer.apply(out,r.manualBox,r.target);r.reason=r.applied?"":"Elle seçilen alana metin sığmadı";continue;}
+    if(!Quality.acceptable(r.confidence,r.angle,r.source,r.target)){if(r.reason.isEmpty())r.reason=Math.abs(r.angle)>12?"Eğimli metin: "+Math.round(r.angle)+"° • elle balon seçilebilir":"Çeviri veya güven kontrolü";continue;}
     Rect balloon=map.good(r.balloonId)?map.boxes.get(r.balloonId):null;
-    r.applied=GlyphRenderer.apply(src,out,r.rect,r.lines,r.target,other,balloon);
-    r.reason=r.applied?"":"Balon/taşma/çizim güvenliği";
+    r.reason=GlyphRenderer.apply(src,out,r.rect,r.lines,r.target,other,balloon);
+    r.applied=r.reason.isEmpty();
    }
    return out;
   }catch(RuntimeException e){out.recycle();throw e;}
@@ -280,6 +281,56 @@ public class MainActivity extends Activity {
  }
  void report(Page p){
   StringBuilder s=new StringBuilder(p.state).append('\n');for(Region r:p.regions)s.append(r.applied?"✓ ":"! "+r.reason+" • ").append(String.format(Locale.ROOT,"%.0f%% ",r.confidence*100)).append(r.source).append(" → ").append(r.target).append('\n');log.setText(s);
+ }
+ void manualSelect(){
+  Page p=current();if(busy||p==null||original==null)return;
+  Bitmap shown=translated==null?original:translated;
+  SelectionView view=new SelectionView(this,shown);
+  LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+  TextView help=new TextView(this);help.setText("Yalnızca eski yazı ve boş beyaz balon içini sürükleyerek seç. Çizim veya balon kenarını seçme.");form.addView(help);
+  form.addView(view,new LinearLayout.LayoutParams(-1,dp(350)));
+  EditText tr=new EditText(this);tr.setHint("Türkçe metin");form.addView(tr);
+  AlertDialog d=new AlertDialog.Builder(this).setTitle("Elle balon düzelt").setView(form).setNegativeButton("Vazgeç",null).setPositiveButton("Önizle",null).create();
+  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
+   Rect box=view.selection();String target=tr.getText().toString().trim();
+   if(box==null||target.isEmpty()||target.length()>500){tr.setError("Bir alan ve 1–500 karakter metin gerekli");return;}
+   // Do not allow a manual rectangle to cover a previously saved manual edit.
+   for(Region x:p.regions)if(x.manualBox!=null&&Rect.intersects(x.manualBox,box)){tr.setError("Önceki elle düzenleme ile kesişiyor");return;}
+   d.dismiss();manualPreview(p,box,target);
+  }));d.show();
+ }
+ void manualPreview(Page p,Rect box,String target){
+  Bitmap input=translated==null?original:translated;
+  busy=true;controls();
+  worker.execute(()->{
+   Bitmap candidate=null;
+   try{
+    candidate=input.copy(Bitmap.Config.ARGB_8888,true);
+    if(candidate==null||!ManualRenderer.apply(candidate,box,target))throw new IOException("Metin alana sığmadı veya alan geçersiz.");
+    Bitmap shown=candidate;
+    runOnUiThread(()->{
+     if(isDestroyed()){shown.recycle();return;}
+     ImageView preview=new ImageView(this);preview.setScaleType(ImageView.ScaleType.FIT_CENTER);preview.setImageBitmap(shown);
+     new AlertDialog.Builder(this).setTitle("Önizleme • seçilen alan silindi").setMessage("Balon sınırları ve Türkçe metin doğruysa uygula.").setView(preview)
+      .setNegativeButton("Vazgeç",(d,w)->{shown.recycle();finish("Düzenleme iptal edildi");})
+      .setPositiveButton("Uygula",(d,w)->saveManual(p,box,target,shown))
+      .setOnCancelListener(d->{shown.recycle();finish("Düzenleme iptal edildi");}).show();
+    });
+   }catch(Exception e){if(candidate!=null)candidate.recycle();runOnUiThread(()->finish("Elle düzenleme: "+e.getMessage()));}
+  });
+ }
+ void saveManual(Page p,Rect box,String target,Bitmap candidate){
+  worker.execute(()->{
+   try{
+    File output=store(candidate);
+    if(p.output!=null)p.output.delete();p.output=output;
+    p.regions.removeIf(x->x.manualBox==null&&box.contains(x.rect));
+    Region region=new Region(box);region.manualBox=new Rect(box);region.source="[Elle seçildi]";region.target=target;region.confidence=1;region.applied=true;p.regions.add(region);
+    int applied=0;for(Region x:p.regions)if(x.applied)applied++;
+    p.state=applied+"/"+p.regions.size()+" dizildi • elle düzenlendi";
+    runOnUiThread(()->{if(isDestroyed()){candidate.recycle();return;}translated=candidate;showOriginal=false;refreshImage();report(p);refreshPages();finish("Elle düzenleme kaydedildi");});
+   }catch(Exception ex){candidate.recycle();runOnUiThread(()->finish("Kayıt hatası: "+ex.getMessage()));}
+  });
  }
  void editRegion(){
   Page p=current();if(busy||p==null||p.regions.isEmpty()||original==null)return;
