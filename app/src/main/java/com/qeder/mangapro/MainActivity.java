@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
   progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);root.addView(progress);
   image=new ImageView(this);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setBackgroundColor(0xff080b11);
   root.addView(image,new LinearLayout.LayoutParams(-1,0,1));
-  log=new TextView(this);log.setTextColor(0xffa5b4fc);log.setTextSize(12);
+  log=new TextView(this);log.setTextColor(0xffa5b4fc);log.setTextSize(12);log.setTextIsSelectable(true);
   ScrollView scroll=new ScrollView(this);scroll.addView(log);root.addView(scroll,new LinearLayout.LayoutParams(-1,dp(110)));
   setContentView(root);controls();
  }
@@ -148,6 +148,12 @@ public class MainActivity extends Activity {
  void finish(String message){if(isDestroyed())return;busy=false;translating=false;status.setText(message);controls();}
  void stage(String message,int percent){runOnUiThread(()->{if(!isDestroyed()){status.setText(message);progress.setProgress(percent);}});}
  void start(){
+  if(busy||pages.isEmpty())return;
+  boolean hasManual=false;for(Page p:pages)for(Region r:p.regions)if(r.manualBox!=null)hasManual=true;
+  if(hasManual){new AlertDialog.Builder(this).setTitle("Yeniden çevir").setMessage("Elle düzenlemeler yeni otomatik çıktı ile değişebilir. Önce PNG kaydetmeniz önerilir.").setNegativeButton("Vazgeç",null).setPositiveButton("Yeniden çevir",(d,w)->startConfirmed()).show();return;}
+  startConfirmed();
+ }
+ void startConfirmed(){
   if(busy||pages.isEmpty())return;
   String code=codes[language.getSelectedItemPosition()];List<Page> batch=new ArrayList<>(pages);
   clearPreview();busy=true;translating=true;cancelled.set(false);controls();progress.setProgress(0);
@@ -295,7 +301,7 @@ public class MainActivity extends Activity {
    Rect box=view.selection();String target=tr.getText().toString().trim();
    if(box==null||target.isEmpty()||target.length()>500){tr.setError("Bir alan ve 1–500 karakter metin gerekli");return;}
    // Do not allow a manual rectangle to cover a previously saved manual edit.
-   for(Region x:p.regions)if(x.manualBox!=null&&Rect.intersects(x.manualBox,box)){tr.setError("Önceki elle düzenleme ile kesişiyor");return;}
+   for(Region x:p.regions)if(Rect.intersects(x.rect,box)&&(x.manualBox!=null||!box.contains(x.rect))){tr.setError("Başka bir OCR alanını kısmen kapatıyor; alanı tam seç veya daralt.");return;}
    d.dismiss();manualPreview(p,box,target);
   }));d.show();
  }

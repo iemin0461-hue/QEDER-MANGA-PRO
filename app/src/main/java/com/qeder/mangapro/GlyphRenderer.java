@@ -7,14 +7,14 @@ import java.util.*;
 final class GlyphRenderer {
  static String apply(Bitmap source,Bitmap result,Rect bounds,List<Rect> lines,String text,List<Rect> other,Rect balloon){
   int lineHeight=Math.max(8,bounds.height()/Math.max(1,lines.size()));
-  String last="Uygun alan bulunamadı";
+  Set<String> reasons=new LinkedHashSet<>();
   for(int pad:new int[]{Math.min(90,Math.max(12,lineHeight*2)),Math.max(8,lineHeight),Math.max(4,lineHeight/2),4}){
    String reason=attempt(source,result,bounds,lines,text,other,balloon,pad);
    if(reason.isEmpty())return "";
-   last=reason;
-   if(balloon!=null){reason=attempt(source,result,bounds,lines,text,other,null,pad);if(reason.isEmpty())return "";last=reason;}
+   reasons.add(reason);
+   if(balloon!=null){reason=attempt(source,result,bounds,lines,text,other,null,pad);if(reason.isEmpty())return "";reasons.add(reason);}
   }
-  return last;
+  return String.join(" / ",reasons);
  }
  private static String attempt(Bitmap source,Bitmap result,Rect bounds,List<Rect> lines,String text,List<Rect> other,Rect balloon,int pad){
   if(lines.isEmpty()||bounds.isEmpty())return "OCR geometrisi boş";
