@@ -259,7 +259,7 @@ public class MainActivity extends Activity {
   Text detected=Tasks.await(ocr.process(InputImage.fromBitmap(src,0)),120,TimeUnit.SECONDS);
   List<Region> found=new ArrayList<>();BalloonMap map=new BalloonMap(src);
   Map<Integer,List<Region>> groups=new LinkedHashMap<>();
-  int splitBudget=8;
+  int[] splitBudget={8};
   for(Text.TextBlock block:detected.getTextBlocks()){
    Region pending=null;Rect previous=null;
    for(Text.Line line:block.getLines()){
@@ -269,8 +269,8 @@ public class MainActivity extends Activity {
     for(Text.Element e:line.getElements()){int[] poly=polygon(e.getCornerPoints(),e.getBoundingBox());if(poly!=null)single.polygons.add(poly);}
     if(single.polygons.isEmpty()){int[] poly=polygon(line.getCornerPoints(),box);if(poly!=null)single.polygons.add(poly);}
     List<Region> separated=Collections.emptyList();
-    if("en".equals(code)&&splitBudget>0&&Math.abs(single.angle)<15&&box.width()>box.height()*1.5f){
-     separated=splitLine(ocr,src,map,single);if(!separated.isEmpty())splitBudget--;
+    if("en".equals(code)&&splitBudget[0]>0&&Math.abs(single.angle)<15&&box.width()>box.height()*1.5f){
+     separated=splitLine(ocr,src,map,single,splitBudget);
     }
     if(!separated.isEmpty()){
      if(pending!=null){found.add(pending);pending=null;}previous=null;
@@ -376,13 +376,13 @@ public class MainActivity extends Activity {
   }
   return found;
  }
- List<Region> splitLine(TextRecognizer ocr,Bitmap src,BalloonMap map,Region single)throws InterruptedException{
+ List<Region> splitLine(TextRecognizer ocr,Bitmap src,BalloonMap map,Region single,int[] budget)throws InterruptedException{
   Rect crop=single.rect;int w=crop.width(),h=crop.height();
   if(w<8||h<5||(long)w*h>90000)return Collections.emptyList();
   int[] labels=new int[w*h],pixels=new int[w*h];boolean[] valid=new boolean[map.valid.size()];
   for(int i=0;i<valid.length;i++)valid[i]=map.good(i);
   for(int y=0;y<h;y++)for(int x=0;x<w;x++)labels[y*w+x]=map.at(crop.left+x,crop.top+y);
-  int[] ids=BalloonSplit.competing(labels,w,h,valid);if(ids.length!=2)return Collections.emptyList();
+  int[] ids=BalloonSplit.competing(labels,w,h,valid);if(ids.length!=2||budget[0]<=0)return Collections.emptyList();budget[0]--;
   int[] owners=BalloonSplit.owners(labels,w,h,ids[0],ids[1]);src.getPixels(pixels,0,w,crop.left,crop.top,w,h);
   List<Region> parts=new ArrayList<>();
   for(int id:ids){
