@@ -18,7 +18,8 @@ final class TranslationGuard {
  static boolean covers(String host,String part,String candidate){
   String h=key(host),p=key(part),c=key(candidate);
   if(h.isEmpty()||p.isEmpty()||c.length()!=h.length()+p.length())return false;
-  for(int i=0;i+p.length()<=c.length();i++)if(c.startsWith(p,i)&&(c.substring(0,i)+c.substring(i+p.length())).equals(h))return true;
+  java.util.regex.Matcher match=java.util.regex.Pattern.compile("(?i)\\b"+java.util.regex.Pattern.quote(part.trim())+"\\b").matcher(candidate);
+  while(match.find())if(key(candidate.substring(0,match.start())+candidate.substring(match.end())).equals(h))return true;
   return false;
  }
  static boolean near(int[] part,int[] line){

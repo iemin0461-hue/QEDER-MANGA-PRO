@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
  private boolean showOriginal=false,updatingSpinner=false;
  private final String[] codes={"en","ja","ko","zh"};
  static final class Region {
-  Rect rect;List<Rect> lines=new ArrayList<>();List<int[]> polygons=new ArrayList<>();String source="",target="",reason="",rawSource="",reviewReason="";float confidence,angle;int balloonId,fontPx,minFontPx;boolean applied;Rect manualBox;
+  Rect rect;List<Rect> lines=new ArrayList<>();List<int[]> polygons=new ArrayList<>();String source="",target="",reason="",rawSource="",reviewReason="";float confidence,angle;int balloonId,fontPx,minFontPx;boolean applied,geometryReview;Rect manualBox;
   Region(Rect r){rect=new Rect(r);}
  }
  static final class Page {
@@ -392,19 +392,18 @@ public class MainActivity extends Activity {
    checkCancel();if(!found.contains(part)||!TranslationGuard.fragment(part.source))continue;
    List<Region> candidates=new ArrayList<>();
    for(Region host:found){
-    if(host==part||!map.good(host.balloonId)||TranslationGuard.fragment(host.source)||host.source.length()<8)continue;
+    if(host==part||TranslationGuard.fragment(host.source)||host.source.length()<8)continue;
     if(part.balloonId>0&&part.balloonId!=host.balloonId)continue;
-    Rect balloon=map.boxes.get(host.balloonId);
-    if(!balloon.contains(part.rect.centerX(),part.rect.centerY()))continue;
     for(Rect line:host.lines)if(TranslationGuard.near(coordinates(part.rect),coordinates(line))){candidates.add(host);break;}
    }
-   part.reviewReason="Bağımsız yardımcı sözcük: konuşma tamamı gerekli";
+   part.geometryReview=true;part.reviewReason="Bağımsız yardımcı sözcük: konuşma tamamı gerekli";
    if(candidates.size()!=1){
-    for(Region host:candidates)host.reviewReason="Komşu cümle parçası belirsiz";
+    for(Region host:candidates){host.geometryReview=true;host.reviewReason="Komşu cümle parçası belirsiz";}
     continue;
    }
    Region host=candidates.get(0);
-   if(!host.reviewReason.isEmpty()||budget<=0){host.reviewReason="Komşu cümle parçası doğrulanmadı";continue;}
+   host.geometryReview=true;
+   if(!map.good(host.balloonId)||!map.boxes.get(host.balloonId).contains(part.rect.centerX(),part.rect.centerY())||!host.reviewReason.isEmpty()||budget<=0){host.reviewReason="Komşu cümle parçası doğrulanmadı";continue;}
    budget--;
    Rect crop=new Rect(host.rect);crop.union(part.rect);crop.inset(-4,-4);
    if(!crop.intersect(0,0,src.getWidth(),src.getHeight())||(long)crop.width()*crop.height()>90000){
@@ -420,7 +419,7 @@ public class MainActivity extends Activity {
    boolean covered=true;for(Rect old:host.lines){boolean hit=false;for(Rect line:read.lines)if(Rect.intersects(old,line)){hit=true;break;}if(!hit)covered=false;}
    if(!covered){host.reviewReason="Yeniden OCR bazı satırları atladı";continue;}
    host.rawSource=host.source+" | "+part.source;host.source=read.source;host.confidence=read.confidence;host.lines=read.lines;host.polygons=read.polygons;host.rect.union(part.rect);host.rect.union(read.rect);
-   found.remove(part);
+   host.geometryReview=false;found.remove(part);
   }
  }
  List<Region> splitLine(TextRecognizer ocr,Bitmap src,BalloonMap map,Region single,int[] budget)throws InterruptedException{
@@ -593,7 +592,7 @@ public class MainActivity extends Activity {
    EditText src=new EditText(this);src.setHint("OCR");src.setText(r.source);form.addView(src);
    EditText tr=new EditText(this);tr.setHint("Türkçe");tr.setText(r.target);form.addView(tr);
    new AlertDialog.Builder(this).setTitle("OCR ve Türkçe").setView(form).setNegativeButton("Vazgeç",null).setPositiveButton("Uygula",(dialog,w)->{
-    r.source=src.getText().toString();r.target=tr.getText().toString();r.confidence=1;r.reason="";if(!r.reviewReason.isEmpty()&& !r.reviewReason.contains("parça")&&!r.reviewReason.contains("Cümle")&&!r.reviewReason.contains("Bağımsız"))r.reviewReason="";busy=true;controls();Bitmap input=original;
+    r.source=src.getText().toString();r.target=tr.getText().toString();r.confidence=1;r.reason="";if(!r.geometryReview)r.reviewReason="";busy=true;controls();Bitmap input=original;
     String code=p.languageCode==null?codes[language.getSelectedItemPosition()]:p.languageCode;
     worker.execute(()->{TextRecognizer editOcr=null;try{
      editOcr=recognizer(code);Bitmap out=render(input,p.regions,null,editOcr);int applied=0;for(Region x:p.regions)if(x.applied)applied++;
