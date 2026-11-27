@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
  private boolean showOriginal=false,updatingSpinner=false;
  private final String[] codes={"en","ja","ko","zh"};
  static final class Region {
-  Rect rect;List<Rect> lines=new ArrayList<>();List<int[]> polygons=new ArrayList<>();String source="",target="",reason="";float confidence,angle;int balloonId;boolean applied;Rect manualBox;
+  Rect rect;List<Rect> lines=new ArrayList<>();List<int[]> polygons=new ArrayList<>();String source="",target="",reason="";float confidence,angle;int balloonId,fontPx,minFontPx;boolean applied;Rect manualBox;
   Region(Rect r){rect=new Rect(r);}
  }
  static final class Page {
@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setBackgroundColor(0xff111827);
-  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC10");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
+  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC11");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
   status=new TextView(this);status.setTextColor(0xffd1d5db);status.setText("Bir veya daha fazla görsel seçin");root.addView(status);
   language=new Spinner(this);language.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"İngilizce → Türkçe","Japonca → Türkçe","Korece → Türkçe","Çince → Türkçe"}));root.addView(language);
   pageSpinner=new Spinner(this);root.addView(pageSpinner);
@@ -111,10 +111,10 @@ public class MainActivity extends Activity {
    final Page p=current();final int w=original.getWidth(),h=original.getHeight();busy=true;controls();
    worker.execute(()->{
     try{
-     org.json.JSONObject root=new org.json.JSONObject();root.put("version","RC10");root.put("width",w);root.put("height",h);root.put("language",p.languageCode);root.put("state",p.state);
+     org.json.JSONObject root=new org.json.JSONObject();root.put("version","RC11");root.put("width",w);root.put("height",h);root.put("language",p.languageCode);root.put("state",p.state);
      org.json.JSONArray items=new org.json.JSONArray();
      for(Region r:p.regions){
-      org.json.JSONObject item=new org.json.JSONObject();item.put("bounds",rectJson(r.rect));item.put("source",r.source);item.put("target",r.target);item.put("confidence",Float.isFinite(r.confidence)?r.confidence:0);item.put("angle",Float.isFinite(r.angle)?r.angle:0);item.put("balloonId",r.balloonId);item.put("applied",r.applied);item.put("reason",r.reason);
+      org.json.JSONObject item=new org.json.JSONObject();item.put("bounds",rectJson(r.rect));item.put("source",r.source);item.put("target",r.target);item.put("confidence",Float.isFinite(r.confidence)?r.confidence:0);item.put("angle",Float.isFinite(r.angle)?r.angle:0);item.put("balloonId",r.balloonId);item.put("applied",r.applied);item.put("fontPx",r.fontPx);item.put("minFontPx",r.minFontPx);item.put("reason",r.reason);
       org.json.JSONArray lines=new org.json.JSONArray(),words=new org.json.JSONArray();for(Rect line:r.lines)lines.put(rectJson(line));for(int[] poly:r.polygons){org.json.JSONArray points=new org.json.JSONArray();for(int point:poly)points.put(point);words.put(points);}item.put("lines",lines);item.put("wordPolygons",words);items.put(item);
      }
      root.put("regions",items);
@@ -142,7 +142,7 @@ public class MainActivity extends Activity {
  }
  static org.json.JSONArray rectJson(Rect r){org.json.JSONArray a=new org.json.JSONArray();a.put(r.left);a.put(r.top);a.put(r.right);a.put(r.bottom);return a;}
  void exportDiagnostic(){
-  Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.putExtra(Intent.EXTRA_TITLE,"QEDER_RC10_OCR_"+(active+1)+".json");startActivityForResult(i,105);
+  Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.putExtra(Intent.EXTRA_TITLE,"QEDER_RC11_OCR_"+(active+1)+".json");startActivityForResult(i,105);
  }
  static int[] polygon(Point[] points,Rect fallback){
   if(points!=null&&points.length==4){int[] a=new int[8];for(int i=0;i<4;i++){a[i*2]=points[i].x;a[i*2+1]=points[i].y;}return a;}
@@ -375,13 +375,14 @@ public class MainActivity extends Activity {
    for(Region r:found){
     if(translating&&cancelled.get())throw new CancellationException();
     List<Rect> other=new ArrayList<>();for(Region x:found)if(x!=r){if(!x.polygons.isEmpty()){for(int[] poly:x.polygons)other.add(polygonBounds(poly));}else if(x.lines.isEmpty())other.add(x.rect);else other.addAll(x.lines);}
-    r.applied=false;
+    r.applied=false;r.fontPx=0;r.minFontPx=0;
     if(r.manualBox!=null){r.applied=ManualRenderer.apply(out,r.manualBox,r.target);r.reason=r.applied?"":"Elle seçilen alana metin sığmadı";continue;}
     if(!Quality.acceptable(r.confidence,(map.good(r.balloonId)||r.source.length()<=8)?0:r.angle,r.source,r.target)){if(r.reason.isEmpty())r.reason=r.target.trim().equalsIgnoreCase(r.source.trim())?"Çeviri kaynakla aynı":r.confidence<.50f?"OCR güveni düşük":Math.abs(r.angle)>12&&r.source.length()>8&&!map.good(r.balloonId)?"Eğimli metin: "+Math.round(Math.abs(r.angle))+"°":"Çeviri veya güven kontrolü";continue;}
     Rect balloon=map.good(r.balloonId)?map.boxes.get(r.balloonId):null;
+    int[] fontInfo=new int[2];
     r.reason=GlyphRenderer.apply(src,out,cleanPage,r.rect,r.lines,r.polygons,r.target,other,balloon,map,r.balloonId,
-     verifier==null?null:(pixels,w,h,box)->verifyClean(verifier,pixels,w,h,box,r.angle));
-    r.applied=r.reason.isEmpty();
+     verifier==null?null:(pixels,w,h,box)->verifyClean(verifier,pixels,w,h,box,r.angle),fontInfo);
+    r.fontPx=fontInfo[0];r.minFontPx=fontInfo[1];r.applied=r.reason.isEmpty();
    }
    return out;
   }catch(RuntimeException e){out.recycle();throw e;}
