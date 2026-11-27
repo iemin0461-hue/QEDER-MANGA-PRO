@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
  private boolean showOriginal=false,updatingSpinner=false;
  private final String[] codes={"en","ja","ko","zh"};
  static final class Region {
-  Rect rect;List<Rect> lines=new ArrayList<>();String source="",target="",reason="";float confidence,angle;boolean applied;
+  Rect rect;List<Rect> lines=new ArrayList<>();String source="",target="",reason="";float confidence,angle;int balloonId;boolean applied;
   Region(Rect r){rect=new Rect(r);}
  }
  static final class Page {
@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setBackgroundColor(0xff111827);
-  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC2");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
+  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC3");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
   status=new TextView(this);status.setTextColor(0xffd1d5db);status.setText("Bir veya daha fazla görsel seçin");root.addView(status);
   language=new Spinner(this);language.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"İngilizce → Türkçe","Japonca → Türkçe","Korece → Türkçe","Çince → Türkçe"}));root.addView(language);
   pageSpinner=new Spinner(this);root.addView(pageSpinner);
@@ -210,6 +210,29 @@ public class MainActivity extends Activity {
    }
    if(current!=null){current.confidence=sum/Math.max(1,count);found.add(current);}
   }
+  // Merge OCR fragments across blocks only when a closed bright component agrees.
+  BalloonMap map=new BalloonMap(src);
+  Map<Integer,List<Region>> groups=new LinkedHashMap<>();List<Region> merged=new ArrayList<>();
+  for(Region r:found){
+   int id=map.identify(r.rect);
+   if(id==0||r.angle>12){merged.add(r);continue;}
+   groups.computeIfAbsent(id,k->new ArrayList<>()).add(r);
+  }
+  for(Map.Entry<Integer,List<Region>> entry:groups.entrySet()){
+   List<Region> group=entry.getValue();
+   group.sort(Comparator.comparingInt((Region r)->r.rect.top).thenComparingInt(r->r.rect.left));
+   Region whole=new Region(group.get(0).rect);whole.balloonId=entry.getKey();
+   float weighted=0;int count=0;
+   for(Region part:group){
+    whole.rect.union(part.rect);whole.lines.addAll(part.lines);
+    if(whole.source.endsWith("-")&&"en".equals(code)&&part.source.matches("^[A-Za-z].*"))whole.source=whole.source.substring(0,whole.source.length()-1)+part.source;
+    else whole.source+=(whole.source.isEmpty()?"":" ")+part.source;
+    int weight=Math.max(1,part.source.length());weighted+=part.confidence*weight;count+=weight;
+    whole.angle=Math.max(whole.angle,part.angle);
+   }
+   whole.confidence=weighted/Math.max(1,count);merged.add(whole);
+  }
+  found=merged;
   // Retry uncertain OCR with a crop; retain original coordinates for erasing.
   int retries=0;
   for(Region r:found){
@@ -236,12 +259,13 @@ public class MainActivity extends Activity {
  Bitmap render(Bitmap src,List<Region> found){
   Bitmap out=src.copy(Bitmap.Config.ARGB_8888,true);if(out==null)throw new IllegalStateException("Yetersiz bellek");
   try{
+   BalloonMap map=new BalloonMap(src);
    for(Region r:found){
     if(translating&&cancelled.get())throw new CancellationException();
     List<Rect> other=new ArrayList<>();for(Region x:found)if(x!=r)other.add(x.rect);
     r.applied=false;
     if(!Quality.acceptable(r.confidence,r.angle,r.source,r.target)){if(r.reason.isEmpty())r.reason="Çeviri veya güven kontrolü";continue;}
-    r.applied=Renderer.apply(src,out,r.rect,r.lines,r.target,other);
+    r.applied=(r.balloonId>0&&Renderer.applyBalloon(src,out,map,r.balloonId,r.rect,r.lines,r.target,other))||Renderer.apply(src,out,r.rect,r.lines,r.target,other);
     r.reason=r.applied?"":"Balon/taşma/çizim güvenliği";
    }
    return out;
