@@ -10,7 +10,7 @@ final class BalloonMap {
  final ArrayList<Rect> boxes=new ArrayList<>();
  final ArrayList<Boolean> valid=new ArrayList<>();
  BalloonMap(Bitmap src){
-  step=Math.max(1,(Math.max(src.getWidth(),src.getHeight())+1199)/1200);
+  step=Math.max(1,(Math.max(src.getWidth(),src.getHeight())+1799)/1800);
   width=(src.getWidth()+step-1)/step;height=(src.getHeight()+step-1)/step;
   int n=width*height;labels=new int[n];int[] queue=new int[n];
   int[] row=new int[src.getWidth()];
@@ -21,12 +21,12 @@ final class BalloonMap {
   boxes.add(new Rect());valid.add(false);
   for(int i=0;i<n;i++){
    if(labels[i]!=0)continue;
-   int id=boxes.size(),head=0,tail=0,minX=width,minY=height,maxX=0,maxY=0;boolean edge=false;
+   int id=boxes.size(),head=0,tail=0,minX=width,minY=height,maxX=0,maxY=0;boolean edge=false;int edgeMask=0;
    queue[tail++]=i;labels[i]=id;
    while(head<tail){
     int k=queue[head++],x=k%width,y=k/width;
     minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);
-    if(x==0||y==0||x==width-1||y==height-1)edge=true;
+    if(x==0){edge=true;edgeMask|=1;}if(x==width-1){edge=true;edgeMask|=2;}if(y==0){edge=true;edgeMask|=4;}if(y==height-1){edge=true;edgeMask|=8;}
     if(x>0&&labels[k-1]==0){labels[k-1]=id;queue[tail++]=k-1;}
     if(x+1<width&&labels[k+1]==0){labels[k+1]=id;queue[tail++]=k+1;}
     if(y>0&&labels[k-width]==0){labels[k-width]=id;queue[tail++]=k-width;}
@@ -35,7 +35,7 @@ final class BalloonMap {
    Rect b=new Rect(minX*step,minY*step,Math.min(src.getWidth(),(maxX+1)*step),Math.min(src.getHeight(),(maxY+1)*step));
    boxes.add(b);
    long area=(long)(maxX-minX+1)*(maxY-minY+1);
-   valid.add(BalloonRules.acceptComponent(edge,tail,area,n,b.width(),b.height()));
+   valid.add(BalloonRules.acceptComponent(edge,tail,area,n,b.width(),b.height())||BalloonRules.acceptClipped(edgeMask,tail,area,n,b.width(),b.height()));
   }
  }
  int at(int x,int y){if(x<0||y<0||x/step>=width||y/step>=height)return -1;return labels[(y/step)*width+x/step];}

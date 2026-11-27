@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setBackgroundColor(0xff111827);
-  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC5");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
+  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC6");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
   status=new TextView(this);status.setTextColor(0xffd1d5db);status.setText("Bir veya daha fazla görsel seçin");root.addView(status);
   language=new Spinner(this);language.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"İngilizce → Türkçe","Japonca → Türkçe","Korece → Türkçe","Çince → Türkçe"}));root.addView(language);
   pageSpinner=new Spinner(this);root.addView(pageSpinner);
@@ -200,46 +200,41 @@ public class MainActivity extends Activity {
  }
  List<Region> detect(TextRecognizer ocr,Bitmap src,String code)throws Exception{
   Text detected=Tasks.await(ocr.process(InputImage.fromBitmap(src,0)),120,TimeUnit.SECONDS);
-  List<Region> found=new ArrayList<>();
+  List<Region> found=new ArrayList<>();BalloonMap map=new BalloonMap(src);
+  Map<Integer,List<Region>> groups=new LinkedHashMap<>();
   for(Text.TextBlock block:detected.getTextBlocks()){
-   Region current=null;int count=0;float sum=0;Rect previous=null;
+   Region pending=null;Rect previous=null;
    for(Text.Line line:block.getLines()){
-    Rect box=line.getBoundingBox();if(box==null||box.isEmpty()||line.getText().trim().isEmpty())continue;
-    if(current==null||!near(previous,box)){
-     if(current!=null){current.confidence=sum/Math.max(1,count);found.add(current);}
-     current=new Region(box);count=0;sum=0;
+    Rect raw=line.getBoundingBox();if(raw==null||line.getText().trim().isEmpty())continue;
+    Rect box=new Rect(raw);if(!box.intersect(0,0,src.getWidth(),src.getHeight()))continue;
+    Region single=new Region(box);single.lines.add(box);single.source=line.getText().trim();single.confidence=line.getConfidence();single.angle=Math.abs(line.getAngle());
+    int id=map.identify(box);
+    if(id>0){
+     if(pending!=null){found.add(pending);pending=null;}previous=null;
+     single.balloonId=id;groups.computeIfAbsent(id,k->new ArrayList<>()).add(single);
+    }else{
+     if(pending==null||!near(previous,box)){if(pending!=null)found.add(pending);pending=single;}
+     else append(pending,single,code);
+     previous=box;
     }
-    current.rect.union(box);current.lines.add(new Rect(box));String word=line.getText().trim();
-    if(current.source.endsWith("-")&&"en".equals(code)&&word.matches("^[A-Za-z].*"))current.source=current.source.substring(0,current.source.length()-1)+word;
-    else current.source+=(current.source.isEmpty()?"":" ")+word;
-    sum+=line.getConfidence();count++;current.angle=Math.max(current.angle,Math.abs(line.getAngle()));previous=box;
    }
-   if(current!=null){current.confidence=sum/Math.max(1,count);found.add(current);}
+   if(pending!=null)found.add(pending);
   }
-  // Merge OCR fragments across blocks only when a closed bright component agrees.
-  BalloonMap map=new BalloonMap(src);
-  Map<Integer,List<Region>> groups=new LinkedHashMap<>();List<Region> merged=new ArrayList<>();
-  for(Region r:found){
-   int id=map.identify(r.rect);
-   if(id==0){int voted=0;boolean conflict=false;for(Rect line:r.lines){int v=map.identify(line);if(v>0){if(voted!=0&&voted!=v)conflict=true;voted=v;}}if(!conflict)id=voted;}
-   if(id==0||r.angle>12){merged.add(r);continue;}
-   groups.computeIfAbsent(id,k->new ArrayList<>()).add(r);
-  }
-  for(Map.Entry<Integer,List<Region>> entry:groups.entrySet()){
-   List<Region> group=entry.getValue();
-   group.sort(Comparator.comparingInt((Region r)->r.rect.top).thenComparingInt(r->r.rect.left));
-   Region whole=new Region(group.get(0).rect);whole.balloonId=entry.getKey();
-   float weighted=0;int count=0;
-   for(Region part:group){
-    whole.rect.union(part.rect);whole.lines.addAll(part.lines);
-    if(whole.source.endsWith("-")&&"en".equals(code)&&part.source.matches("^[A-Za-z].*"))whole.source=whole.source.substring(0,whole.source.length()-1)+part.source;
-    else whole.source+=(whole.source.isEmpty()?"":" ")+part.source;
-    int weight=Math.max(1,part.source.length());weighted+=part.confidence*weight;count+=weight;
-    whole.angle=Math.max(whole.angle,part.angle);
+  // One connected white area may contain two speech columns. Merge rows only if horizontally aligned.
+  for(List<Region> rows:groups.values()){
+   rows.sort(Comparator.comparingInt((Region r)->r.rect.top).thenComparingInt(r->r.rect.left));
+   List<Region> columns=new ArrayList<>();
+   for(Region row:rows){
+    Region best=null;float score=0;
+    for(Region col:columns){
+     int overlap=Math.min(col.rect.right,row.rect.right)-Math.max(col.rect.left,row.rect.left);
+     float ratio=(float)overlap/Math.max(1,Math.min(col.rect.width(),row.rect.width()));
+     if(ratio>.40f&&ratio>score){score=ratio;best=col;}
+    }
+    if(best==null)columns.add(row);else append(best,row,code);
    }
-   whole.confidence=weighted/Math.max(1,count);merged.add(whole);
+   found.addAll(columns);
   }
-  found=merged;
   // Retry uncertain OCR with a crop; retain original coordinates for erasing.
   int retries=0;
   for(Region r:found){
@@ -252,7 +247,7 @@ public class MainActivity extends Activity {
     Text retry=Tasks.await(ocr.process(InputImage.fromBitmap(scaled,0)),30,TimeUnit.SECONDS);
     float total=0;int lines=0;for(Text.TextBlock b:retry.getTextBlocks())for(Text.Line l:b.getLines()){total+=l.getConfidence();lines++;}
     String text=retry.getText().replace('\n',' ').trim();float confidence=lines==0?0:total/lines;
-    if(!text.isEmpty()&&confidence>r.confidence&&confidence>=.50f){r.source=text;r.confidence=confidence;}
+    if(text.length()>=r.source.length()*.80&&text.length()<=r.source.length()*1.35&&confidence>r.confidence&&confidence>=.50f){r.source=text;r.confidence=confidence;}
    }catch(ExecutionException|TimeoutException ignored){}
    finally{if(scaled!=null&&scaled!=raw&&scaled!=src)scaled.recycle();if(raw!=src)raw.recycle();}
   }
@@ -269,12 +264,12 @@ public class MainActivity extends Activity {
    BalloonMap map=new BalloonMap(src);
    for(Region r:found){
     if(translating&&cancelled.get())throw new CancellationException();
-    List<Rect> other=new ArrayList<>();for(Region x:found)if(x!=r)other.add(x.rect);
+    List<Rect> other=new ArrayList<>();for(Region x:found)if(x!=r){if(x.lines.isEmpty())other.add(x.rect);else other.addAll(x.lines);}
     r.applied=false;
     if(r.manualBox!=null){r.applied=ManualRenderer.apply(out,r.manualBox,r.target);r.reason=r.applied?"":"Elle seçilen alana metin sığmadı";continue;}
-    if(!Quality.acceptable(r.confidence,r.angle,r.source,r.target)){if(r.reason.isEmpty())r.reason=Math.abs(r.angle)>12?"Eğimli metin: "+Math.round(r.angle)+"° • elle balon seçilebilir":"Çeviri veya güven kontrolü";continue;}
+    if(!Quality.acceptable(r.confidence,map.good(r.balloonId)?0:r.angle,r.source,r.target)){if(r.reason.isEmpty())r.reason=Math.abs(r.angle)>12?"Eğimli metin: "+Math.round(r.angle)+"° • elle balon seçilebilir":"Çeviri veya güven kontrolü";continue;}
     Rect balloon=map.good(r.balloonId)?map.boxes.get(r.balloonId):null;
-    r.reason=GlyphRenderer.apply(src,out,r.rect,r.lines,r.target,other,balloon);
+    r.reason=GlyphRenderer.apply(src,out,r.rect,r.lines,r.target,other,balloon,map,r.balloonId);
     r.applied=r.reason.isEmpty();
    }
    return out;
@@ -284,6 +279,13 @@ public class MainActivity extends Activity {
   File f=File.createTempFile("qeder_page_",".png",getCacheDir());boolean ok=false;
   try{try(OutputStream out=new FileOutputStream(f)){if(!bitmap.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("PNG yazılamadı");}ok=true;return f;}
   finally{if(!ok)f.delete();}
+ }
+ static void append(Region a,Region b,String code){
+  int al=Math.max(1,a.source.length()),bl=Math.max(1,b.source.length());
+  a.confidence=(a.confidence*al+b.confidence*bl)/(al+bl);
+  a.rect.union(b.rect);a.lines.addAll(b.lines);a.angle=Math.max(a.angle,b.angle);
+  if(a.source.endsWith("-")&&"en".equals(code)&&b.source.matches("^[A-Za-z].*"))a.source=a.source.substring(0,a.source.length()-1)+b.source;
+  else a.source+=(a.source.isEmpty()?"":" ")+b.source;
  }
  void report(Page p){
   StringBuilder s=new StringBuilder(p.state).append('\n');for(Region r:p.regions)s.append(r.applied?"✓ ":"! "+r.reason+" • ").append(String.format(Locale.ROOT,"%.0f%% ",r.confidence*100)).append(r.source).append(" → ").append(r.target).append('\n');log.setText(s);
