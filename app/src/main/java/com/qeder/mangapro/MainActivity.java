@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setBackgroundColor(0xff111827);
-  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC11");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
+  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC12");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
   status=new TextView(this);status.setTextColor(0xffd1d5db);status.setText("Bir veya daha fazla görsel seçin");root.addView(status);
   language=new Spinner(this);language.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"İngilizce → Türkçe","Japonca → Türkçe","Korece → Türkçe","Çince → Türkçe"}));root.addView(language);
   pageSpinner=new Spinner(this);root.addView(pageSpinner);
@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
    final Page p=current();final int w=original.getWidth(),h=original.getHeight();busy=true;controls();
    worker.execute(()->{
     try{
-     org.json.JSONObject root=new org.json.JSONObject();root.put("version","RC11");root.put("width",w);root.put("height",h);root.put("language",p.languageCode);root.put("state",p.state);
+     org.json.JSONObject root=new org.json.JSONObject();root.put("version","RC12");root.put("width",w);root.put("height",h);root.put("language",p.languageCode);root.put("state",p.state);
      org.json.JSONArray items=new org.json.JSONArray();
      for(Region r:p.regions){
       org.json.JSONObject item=new org.json.JSONObject();item.put("bounds",rectJson(r.rect));item.put("source",r.source);item.put("target",r.target);item.put("confidence",Float.isFinite(r.confidence)?r.confidence:0);item.put("angle",Float.isFinite(r.angle)?r.angle:0);item.put("balloonId",r.balloonId);item.put("applied",r.applied);item.put("fontPx",r.fontPx);item.put("minFontPx",r.minFontPx);item.put("reason",r.reason);
@@ -142,7 +142,7 @@ public class MainActivity extends Activity {
  }
  static org.json.JSONArray rectJson(Rect r){org.json.JSONArray a=new org.json.JSONArray();a.put(r.left);a.put(r.top);a.put(r.right);a.put(r.bottom);return a;}
  void exportDiagnostic(){
-  Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.putExtra(Intent.EXTRA_TITLE,"QEDER_RC11_OCR_"+(active+1)+".json");startActivityForResult(i,105);
+  Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.putExtra(Intent.EXTRA_TITLE,"QEDER_RC12_OCR_"+(active+1)+".json");startActivityForResult(i,105);
  }
  static int[] polygon(Point[] points,Rect fallback){
   if(points!=null&&points.length==4){int[] a=new int[8];for(int i=0;i<4;i++){a[i*2]=points[i].x;a[i*2+1]=points[i].y;}return a;}

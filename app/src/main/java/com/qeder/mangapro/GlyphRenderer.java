@@ -6,13 +6,13 @@ import java.util.*;
 
 final class GlyphRenderer {
  interface CleanVerifier { boolean clear(int[] pixels,int width,int height,Rect localBounds); }
- private static int typicalHeight(List<Rect> lines,Rect bounds){
+ private static int typicalHeight(List<Rect> lines,Rect bounds,List<int[]> polygons){
   if(lines.isEmpty())return Math.max(8,bounds.height());
   int[] h=new int[lines.size()];for(int i=0;i<h.length;i++)h[i]=Math.min(lines.get(i).height(),lines.get(i).width());
-  Arrays.sort(h);return Math.max(8,h[h.length/2]);
+  Arrays.sort(h);return WordHeight.estimate(polygons.toArray(new int[0][]),h[h.length/2]);
  }
  static String apply(Bitmap source,Bitmap result,Bitmap cleanedPage,Rect bounds,List<Rect> lines,List<int[]> polygons,String text,List<Rect> other,Rect balloon,BalloonMap map,int id,CleanVerifier verifier,int[] fontInfo){
-  int lineHeight=typicalHeight(lines,bounds);
+  int lineHeight=typicalHeight(lines,bounds,polygons);
   int pageShort=Math.min(source.getWidth(),source.getHeight());
   int minimum=ReadableLayout.minimum(lineHeight,pageShort);
   fontInfo[0]=0;fontInfo[1]=minimum;
@@ -27,7 +27,7 @@ final class GlyphRenderer {
  }
  private static String attempt(Bitmap source,Bitmap result,Bitmap cleanedPage,Rect bounds,List<Rect> lines,List<int[]> polygons,String text,List<Rect> other,Rect balloon,int pad,BalloonMap map,int id,CleanVerifier verifier,int[] fontInfo){
   if(lines.isEmpty()||bounds.isEmpty())return "OCR geometrisi boş";
-  int lineHeight=typicalHeight(lines,bounds);
+  int lineHeight=typicalHeight(lines,bounds,polygons);
   Rect area=new Rect(bounds);area.inset(-pad,-pad);
   if(balloon!=null){Rect expanded=new Rect(balloon);expanded.inset(-2,-2);area.union(expanded);}
   if(!area.intersect(0,0,source.getWidth(),source.getHeight()))return "Sayfa dışında";
@@ -84,6 +84,10 @@ final class GlyphRenderer {
     }
     if(precise){for(int k=0;k<envelope.length;k++)envelope[k]=allowed[k]&&!blocked[k];}
     mask=ComponentCleaner.select(pixels,w,h,footprint,envelope,blocked,lineHeight);
+    if(mask==null&&precise&&(mapped||lines.size()>1)){
+     boolean[] recovery=TextFootprint.grow(footprint,w,h,Math.min(20,Math.max(8,lineHeight/2)));
+     mask=StrokeRecovery.select(pixels,w,h,footprint,recovery,blocked,lineHeight);
+    }
     if(mask==null)return "Bağlı harf temizleme güvenlik kontrolünü geçemedi";
     clean=pixels.clone();for(int k=0;k<clean.length;k++)if(mask[k])clean[k]=fill;
     auditFootprint=mask;

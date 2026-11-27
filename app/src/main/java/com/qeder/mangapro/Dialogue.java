@@ -30,6 +30,8 @@ final class Dialogue {
    case "HA HA":case "HAHA":return "Hahaha!";
    case "TCH":return "Tüh!";
    case "YOU IDIOT":return "Aptal!";
+   case "YOU":return "Sen!";
+   case "HEY YOU":return "Hey, sen!";
    default:return null;
   }
  }
@@ -39,6 +41,8 @@ final class Dialogue {
  }
  static String polish(String target){
   return target.replaceAll("(?i)\\bcep telefonundan konuşmak\\b","cep telefonuyla konuşmak")
+   .replaceAll("(?i)\\*\\s*TCH\\s*\\*","Cık!")
+   .replaceAll("(?i)\\bcep telefonuyla konuşmak için kurallara aykırı olduğunu\\b","cep telefonuyla konuşmanın kurallara aykırı olduğunu")
    .replaceAll("(?i)\\bkurallar için böyle bir stickler\\b","Kurallara ne kadar da takıntılı")
    .replaceAll("(?i)\\beylemlerinizi yansıtan bir makale\\b","davranışlarınızı değerlendiren bir yazı");
  }
