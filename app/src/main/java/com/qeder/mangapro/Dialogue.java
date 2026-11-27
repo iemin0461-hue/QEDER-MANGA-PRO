@@ -17,7 +17,7 @@ final class Dialogue {
  static boolean sharedExpression(String source,String target){
   if(source==null||target==null||!source.trim().equalsIgnoreCase(target.trim()))return false;
   String key=source.toUpperCase(Locale.ROOT).replaceAll("[^A-Z]","");
-  return key.equals("HEY")||key.equals("AH")||key.equals("OH");
+  return key.equals("HEY")||key.equals("AH")||key.equals("OH")||key.matches("(?:HA){2,}");
  }
  static String shortTranslation(String text){
   String key=text.toUpperCase(Locale.ROOT).replaceAll("[^A-Z ]","").trim();

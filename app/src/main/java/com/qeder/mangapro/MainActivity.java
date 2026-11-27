@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
  private boolean showOriginal=false,updatingSpinner=false;
  private final String[] codes={"en","ja","ko","zh"};
  static final class Region {
-  Rect rect;List<Rect> lines=new ArrayList<>();List<int[]> polygons=new ArrayList<>();String source="",target="",reason="";float confidence,angle;int balloonId,fontPx,minFontPx;boolean applied;Rect manualBox;
+  Rect rect;List<Rect> lines=new ArrayList<>();List<int[]> polygons=new ArrayList<>();String source="",target="",reason="",rawSource="",reviewReason="";float confidence,angle;int balloonId,fontPx,minFontPx;boolean applied;Rect manualBox;
   Region(Rect r){rect=new Rect(r);}
  }
  static final class Page {
@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setBackgroundColor(0xff111827);
-  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC13");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
+  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC14");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
   status=new TextView(this);status.setTextColor(0xffd1d5db);status.setText("Bir veya daha fazla görsel seçin");root.addView(status);
   language=new Spinner(this);language.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"İngilizce → Türkçe","Japonca → Türkçe","Korece → Türkçe","Çince → Türkçe"}));root.addView(language);
   pageSpinner=new Spinner(this);root.addView(pageSpinner);
@@ -111,10 +111,10 @@ public class MainActivity extends Activity {
    final Page p=current();final int w=original.getWidth(),h=original.getHeight();busy=true;controls();
    worker.execute(()->{
     try{
-     org.json.JSONObject root=new org.json.JSONObject();root.put("version","RC13");root.put("width",w);root.put("height",h);root.put("language",p.languageCode);root.put("state",p.state);
+     org.json.JSONObject root=new org.json.JSONObject();root.put("version","RC14");root.put("width",w);root.put("height",h);root.put("language",p.languageCode);root.put("state",p.state);
      org.json.JSONArray items=new org.json.JSONArray();
      for(Region r:p.regions){
-      org.json.JSONObject item=new org.json.JSONObject();item.put("bounds",rectJson(r.rect));item.put("source",r.source);item.put("target",r.target);item.put("confidence",Float.isFinite(r.confidence)?r.confidence:0);item.put("angle",Float.isFinite(r.angle)?r.angle:0);item.put("balloonId",r.balloonId);item.put("applied",r.applied);item.put("fontPx",r.fontPx);item.put("minFontPx",r.minFontPx);item.put("reason",r.reason);
+      org.json.JSONObject item=new org.json.JSONObject();item.put("bounds",rectJson(r.rect));item.put("source",r.source);item.put("rawSource",r.rawSource);item.put("reviewReason",r.reviewReason);item.put("target",r.target);item.put("confidence",Float.isFinite(r.confidence)?r.confidence:0);item.put("angle",Float.isFinite(r.angle)?r.angle:0);item.put("balloonId",r.balloonId);item.put("applied",r.applied);item.put("fontPx",r.fontPx);item.put("minFontPx",r.minFontPx);item.put("reason",r.reason);
       org.json.JSONArray lines=new org.json.JSONArray(),words=new org.json.JSONArray();for(Rect line:r.lines)lines.put(rectJson(line));for(int[] poly:r.polygons){org.json.JSONArray points=new org.json.JSONArray();for(int point:poly)points.put(point);words.put(points);}item.put("lines",lines);item.put("wordPolygons",words);items.put(item);
      }
      root.put("regions",items);
@@ -142,7 +142,7 @@ public class MainActivity extends Activity {
  }
  static org.json.JSONArray rectJson(Rect r){org.json.JSONArray a=new org.json.JSONArray();a.put(r.left);a.put(r.top);a.put(r.right);a.put(r.bottom);return a;}
  void exportDiagnostic(){
-  Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.putExtra(Intent.EXTRA_TITLE,"QEDER_RC13_OCR_"+(active+1)+".json");startActivityForResult(i,105);
+  Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.putExtra(Intent.EXTRA_TITLE,"QEDER_RC14_OCR_"+(active+1)+".json");startActivityForResult(i,105);
  }
  static int[] polygon(Point[] points,Rect fallback){
   if(points!=null&&points.length==4){int[] a=new int[8];for(int i=0;i<4;i++){a[i*2]=points[i].x;a[i*2+1]=points[i].y;}return a;}
@@ -221,12 +221,20 @@ public class MainActivity extends Activity {
       List<Region> found=detect(ocr,src,code);checkCancel();
       for(int j=0;j<found.size();j++){
        checkCancel();Region r=found.get(j);
+       if(r.rawSource.isEmpty())r.rawSource=r.source;
+       if(!r.reviewReason.isEmpty()){r.reason=r.reviewReason;continue;}
        if(r.confidence>=.50f){
         try{
-         if("en".equals(code))r.source=Dialogue.normalize(r.source);
-         String shortText="en".equals(code)?Dialogue.shortTranslation(r.source):null;
+         if("en".equals(code))r.source=TranslationGuard.normalize(Dialogue.normalize(r.source));
+         String shortText="en".equals(code)?TranslationGuard.phrase(r.source):null;
+         if(shortText==null&&"en".equals(code))shortText=Dialogue.shortTranslation(r.source);
          r.target=shortText!=null?shortText:Tasks.await(translator.translate(r.source),45,TimeUnit.SECONDS);
-         if("en".equals(code)){r.target=Dialogue.polish(r.target);if(Dialogue.suspicious(r.source,r.target)){r.target="";r.reason="Çeviri denetimi: eksik/İngilizce kalıntı";}}
+         if("en".equals(code)){
+          r.target=Dialogue.polish(r.target);
+          r.reviewReason=TranslationGuard.reason(r.source,r.target);
+          if(r.reviewReason.isEmpty()&&Dialogue.suspicious(r.source,r.target))r.reviewReason="Çeviri denetimi: eksik/İngilizce kalıntı";
+          if(!r.reviewReason.isEmpty())r.reason=r.reviewReason;
+         }
         }
         catch(ExecutionException|TimeoutException ex){r.reason="Çeviri alınamadı";}
        }else r.reason="OCR güveni düşük";
@@ -374,7 +382,46 @@ public class MainActivity extends Activity {
     }
    }
   }
+  if("en".equals(code))repairFragments(ocr,src,map,found);
   return found;
+ }
+ static int[] coordinates(Rect r){return new int[]{r.left,r.top,r.right,r.bottom};}
+ void repairFragments(TextRecognizer ocr,Bitmap src,BalloonMap map,List<Region> found)throws InterruptedException{
+  int budget=8;
+  for(Region part:new ArrayList<>(found)){
+   checkCancel();if(!found.contains(part)||!TranslationGuard.fragment(part.source))continue;
+   List<Region> candidates=new ArrayList<>();
+   for(Region host:found){
+    if(host==part||!map.good(host.balloonId)||TranslationGuard.fragment(host.source)||host.source.length()<8)continue;
+    if(part.balloonId>0&&part.balloonId!=host.balloonId)continue;
+    Rect balloon=map.boxes.get(host.balloonId);
+    if(!balloon.contains(part.rect.centerX(),part.rect.centerY()))continue;
+    for(Rect line:host.lines)if(TranslationGuard.near(coordinates(part.rect),coordinates(line))){candidates.add(host);break;}
+   }
+   part.reviewReason="Bağımsız yardımcı sözcük: konuşma tamamı gerekli";
+   if(candidates.size()!=1){
+    for(Region host:candidates)host.reviewReason="Komşu cümle parçası belirsiz";
+    continue;
+   }
+   Region host=candidates.get(0);
+   if(!host.reviewReason.isEmpty()||budget<=0){host.reviewReason="Komşu cümle parçası doğrulanmadı";continue;}
+   budget--;
+   Rect crop=new Rect(host.rect);crop.union(part.rect);crop.inset(-4,-4);
+   if(!crop.intersect(0,0,src.getWidth(),src.getHeight())||(long)crop.width()*crop.height()>90000){
+    host.reviewReason="Cümle parçaları yeniden okunamadı";continue;
+   }
+   boolean overlap=false;for(Region other:found)if(other!=part&&other!=host&&Rect.intersects(crop,other.rect)){overlap=true;break;}
+   if(overlap){host.reviewReason="Cümle parçası komşu bölgeyle çakışıyor";continue;}
+   int[] pixels=new int[crop.width()*crop.height()];src.getPixels(pixels,0,crop.width(),crop.left,crop.top,crop.width(),crop.height());
+   Region read=readCrop(ocr,pixels,crop,host.balloonId);
+   if(read==null||read.confidence<.50f||!TranslationGuard.covers(host.source,part.source,read.source)||!Rect.intersects(read.rect,part.rect)||!Rect.intersects(read.rect,host.rect)){
+    host.reviewReason="Cümle bütünlüğü yeniden OCR ile doğrulanamadı";continue;
+   }
+   boolean covered=true;for(Rect old:host.lines){boolean hit=false;for(Rect line:read.lines)if(Rect.intersects(old,line)){hit=true;break;}if(!hit)covered=false;}
+   if(!covered){host.reviewReason="Yeniden OCR bazı satırları atladı";continue;}
+   host.rawSource=host.source+" | "+part.source;host.source=read.source;host.confidence=read.confidence;host.lines=read.lines;host.polygons=read.polygons;host.rect.union(part.rect);host.rect.union(read.rect);
+   found.remove(part);
+  }
  }
  List<Region> splitLine(TextRecognizer ocr,Bitmap src,BalloonMap map,Region single,int[] budget)throws InterruptedException{
   Rect crop=single.rect;int w=crop.width(),h=crop.height();
@@ -443,6 +490,8 @@ public class MainActivity extends Activity {
     List<Rect> other=new ArrayList<>();for(Region x:found)if(x!=r){if(!x.polygons.isEmpty()){for(int[] poly:x.polygons)other.add(polygonBounds(poly));}else if(x.lines.isEmpty())other.add(x.rect);else other.addAll(x.lines);}
     r.applied=false;r.fontPx=0;r.minFontPx=0;
     if(r.manualBox!=null){r.applied=ManualRenderer.apply(out,r.manualBox,r.target);r.reason=r.applied?"":"Elle seçilen alana metin sığmadı";continue;}
+    if(!r.reviewReason.isEmpty()){r.reason=r.reviewReason;continue;}
+    if(!map.good(r.balloonId)){r.reason="Balon sınırı belirsiz / çizim üzeri yazı: otomatik silme yapılmadı";continue;}
     if(!Quality.acceptable(r.confidence,(map.good(r.balloonId)||r.source.length()<=8)?0:r.angle,r.source,r.target)){if(r.reason.isEmpty())r.reason=r.target.trim().equalsIgnoreCase(r.source.trim())?"Çeviri kaynakla aynı":r.confidence<.50f?"OCR güveni düşük":Math.abs(r.angle)>12&&r.source.length()>8&&!map.good(r.balloonId)?"Eğimli metin: "+Math.round(Math.abs(r.angle))+"°":"Çeviri veya güven kontrolü";continue;}
     Rect balloon=map.good(r.balloonId)?map.boxes.get(r.balloonId):null;
     int[] fontInfo=new int[2];
@@ -544,7 +593,7 @@ public class MainActivity extends Activity {
    EditText src=new EditText(this);src.setHint("OCR");src.setText(r.source);form.addView(src);
    EditText tr=new EditText(this);tr.setHint("Türkçe");tr.setText(r.target);form.addView(tr);
    new AlertDialog.Builder(this).setTitle("OCR ve Türkçe").setView(form).setNegativeButton("Vazgeç",null).setPositiveButton("Uygula",(dialog,w)->{
-    r.source=src.getText().toString();r.target=tr.getText().toString();r.confidence=1;r.reason="";busy=true;controls();Bitmap input=original;
+    r.source=src.getText().toString();r.target=tr.getText().toString();r.confidence=1;r.reason="";if(!r.reviewReason.isEmpty()&& !r.reviewReason.contains("parça")&&!r.reviewReason.contains("Cümle")&&!r.reviewReason.contains("Bağımsız"))r.reviewReason="";busy=true;controls();Bitmap input=original;
     String code=p.languageCode==null?codes[language.getSelectedItemPosition()]:p.languageCode;
     worker.execute(()->{TextRecognizer editOcr=null;try{
      editOcr=recognizer(code);Bitmap out=render(input,p.regions,null,editOcr);int applied=0;for(Region x:p.regions)if(x.applied)applied++;
