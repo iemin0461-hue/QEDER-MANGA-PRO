@@ -31,11 +31,11 @@ public class MainActivity extends Activity {
  private int active=0;
  private Bitmap original,translated;
  private ImageView image;private TextView status,log;private ProgressBar progress;
- private Spinner language,pageSpinner;private Button pick,run,save,toggle,stop,edit,batchSave,manual,cleanView;
+ private Spinner language,pageSpinner;private Button pick,run,save,toggle,stop,edit,batchSave,manual,cleanView,diagnostic;
  private boolean showOriginal=false,updatingSpinner=false;
  private final String[] codes={"en","ja","ko","zh"};
  static final class Region {
-  Rect rect;List<Rect> lines=new ArrayList<>();String source="",target="",reason="";float confidence,angle;int balloonId;boolean applied;Rect manualBox;
+  Rect rect;List<Rect> lines=new ArrayList<>();List<int[]> polygons=new ArrayList<>();String source="",target="",reason="";float confidence,angle;int balloonId;boolean applied;Rect manualBox;
   Region(Rect r){rect=new Rect(r);}
  }
  static final class Page {
@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setBackgroundColor(0xff111827);
-  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC9");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
+  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC10");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
   status=new TextView(this);status.setTextColor(0xffd1d5db);status.setText("Bir veya daha fazla görsel seçin");root.addView(status);
   language=new Spinner(this);language.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"İngilizce → Türkçe","Japonca → Türkçe","Korece → Türkçe","Çince → Türkçe"}));root.addView(language);
   pageSpinner=new Spinner(this);root.addView(pageSpinner);
@@ -59,7 +59,7 @@ public class MainActivity extends Activity {
   toggle=button(actions2,"Önce / sonra",v->{showOriginal=!showOriginal;refreshImage();});
   edit=button(actions2,"Metin düzenle",v->editRegion());save=button(actions2,"PNG kaydet",v->export());
   LinearLayout actions3=new LinearLayout(this);root.addView(actions3);batchSave=button(actions3,"Tüm PNG kaydet",v->exportAll());manual=button(actions3,"Balon elle seç",v->manualSelect());
-  LinearLayout diagnostics=new LinearLayout(this);root.addView(diagnostics);cleanView=button(diagnostics,"Temizliği gör / kaydet",v->showClean());
+  LinearLayout diagnostics=new LinearLayout(this);root.addView(diagnostics);cleanView=button(diagnostics,"Temizliği gör",v->showClean());diagnostic=button(diagnostics,"OCR raporu",v->exportDiagnostic());
   progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);root.addView(progress);
   image=new ImageView(this);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setBackgroundColor(0xff080b11);
   root.addView(image,new LinearLayout.LayoutParams(-1,0,1));
@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
   Page p=current();boolean ready=p!=null&&p.output!=null&&p.output.isFile();
   pick.setEnabled(!busy);run.setEnabled(!busy&&!pages.isEmpty());stop.setEnabled(busy&&translating);
   save.setEnabled(!busy&&ready);toggle.setEnabled(!busy&&translated!=null);edit.setEnabled(!busy&&p!=null&&original!=null&&!p.regions.isEmpty());
+  diagnostic.setEnabled(!busy&&p!=null&&original!=null&&!p.regions.isEmpty());
   cleanView.setEnabled(!busy&&p!=null&&p.cleanOutput!=null&&p.cleanOutput.isFile());
   manual.setEnabled(!busy&&p!=null&&original!=null);language.setEnabled(!busy);pageSpinner.setEnabled(!busy&&!pages.isEmpty());
   boolean any=false;for(Page x:pages)if(x.output!=null&&x.output.isFile()){any=true;break;}batchSave.setEnabled(!busy&&any);
@@ -106,6 +107,21 @@ public class MainActivity extends Activity {
   }else if(request==104&&uri!=null&&current()!=null&&current().cleanOutput!=null){
    File source=current().cleanOutput;busy=true;controls();
    worker.execute(()->{try{copyTo(source,uri);runOnUiThread(()->finish("Temizleme görüntüsü kaydedildi"));}catch(Exception ex){runOnUiThread(()->finish("Kaydetme hatası: "+ex.getMessage()));}});
+  }else if(request==105&&uri!=null&&current()!=null&&original!=null){
+   final Page p=current();final int w=original.getWidth(),h=original.getHeight();busy=true;controls();
+   worker.execute(()->{
+    try{
+     org.json.JSONObject root=new org.json.JSONObject();root.put("version","RC10");root.put("width",w);root.put("height",h);root.put("language",p.languageCode);root.put("state",p.state);
+     org.json.JSONArray items=new org.json.JSONArray();
+     for(Region r:p.regions){
+      org.json.JSONObject item=new org.json.JSONObject();item.put("bounds",rectJson(r.rect));item.put("source",r.source);item.put("target",r.target);item.put("confidence",Float.isFinite(r.confidence)?r.confidence:0);item.put("angle",Float.isFinite(r.angle)?r.angle:0);item.put("balloonId",r.balloonId);item.put("applied",r.applied);item.put("reason",r.reason);
+      org.json.JSONArray lines=new org.json.JSONArray(),words=new org.json.JSONArray();for(Rect line:r.lines)lines.put(rectJson(line));for(int[] poly:r.polygons){org.json.JSONArray points=new org.json.JSONArray();for(int point:poly)points.put(point);words.put(points);}item.put("lines",lines);item.put("wordPolygons",words);items.put(item);
+     }
+     root.put("regions",items);
+     try(OutputStream os=getContentResolver().openOutputStream(uri)){if(os==null)throw new IOException("Rapor açılamadı");os.write(root.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+     runOnUiThread(()->finish("OCR koordinat raporu kaydedildi"));
+    }catch(Exception ex){runOnUiThread(()->finish("Rapor hatası: "+ex.getMessage()));}
+   });
   }else if(request==103&&uri!=null){
    List<Page> batch=new ArrayList<>(pages);busy=true;controls();
    worker.execute(()->{
@@ -123,6 +139,19 @@ public class MainActivity extends Activity {
     runOnUiThread(()->finish(message));
    });
   }
+ }
+ static org.json.JSONArray rectJson(Rect r){org.json.JSONArray a=new org.json.JSONArray();a.put(r.left);a.put(r.top);a.put(r.right);a.put(r.bottom);return a;}
+ void exportDiagnostic(){
+  Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.putExtra(Intent.EXTRA_TITLE,"QEDER_RC10_OCR_"+(active+1)+".json");startActivityForResult(i,105);
+ }
+ static int[] polygon(Point[] points,Rect fallback){
+  if(points!=null&&points.length==4){int[] a=new int[8];for(int i=0;i<4;i++){a[i*2]=points[i].x;a[i*2+1]=points[i].y;}return a;}
+  if(fallback==null||fallback.isEmpty())return null;
+  return new int[]{fallback.left,fallback.top,fallback.right,fallback.top,fallback.right,fallback.bottom,fallback.left,fallback.bottom};
+ }
+ static Rect polygonBounds(int[] p){
+  int l=p[0],r=l,t=p[1],b=t;for(int i=2;i<8;i+=2){l=Math.min(l,p[i]);r=Math.max(r,p[i]);t=Math.min(t,p[i+1]);b=Math.max(b,p[i+1]);}
+  return new Rect(l,t,r,b);
  }
  void showClean(){
   Page p=current();if(busy||p==null||p.cleanOutput==null)return;
@@ -236,6 +265,8 @@ public class MainActivity extends Activity {
     Rect raw=line.getBoundingBox();if(raw==null||line.getText().trim().isEmpty())continue;
     Rect box=new Rect(raw);if(!box.intersect(0,0,src.getWidth(),src.getHeight()))continue;
     Region single=new Region(box);single.lines.add(box);single.source=line.getText().trim();single.confidence=line.getConfidence();single.angle=line.getAngle();
+    for(Text.Element e:line.getElements()){int[] poly=polygon(e.getCornerPoints(),e.getBoundingBox());if(poly!=null)single.polygons.add(poly);}
+    if(single.polygons.isEmpty()){int[] poly=polygon(line.getCornerPoints(),box);if(poly!=null)single.polygons.add(poly);}
     int id=map.identify(box);
     if(id>0){
      if(pending!=null){found.add(pending);pending=null;}previous=null;
@@ -280,27 +311,53 @@ public class MainActivity extends Activity {
     if(best>=0){Region next=found.remove(best);append(first,next,code);if(first.balloonId!=next.balloonId)first.balloonId=0;}
    }
   }
-  // Retry uncertain OCR with a crop; retain original coordinates for erasing.
-  int retries=0;
+  // Retry each dialogue in a high-resolution isolated crop. Map word polygons
+  // back through the inverse transform, rather than retaining stale boxes.
+  int retries=0;Map<Integer,Integer> occupants=new HashMap<>();
+  for(Region r:found)if(r.balloonId>0)occupants.put(r.balloonId,occupants.getOrDefault(r.balloonId,0)+1);
   for(Region r:found){
-   checkCancel();if((r.confidence>=.75f&&!r.source.endsWith("-")&&Math.abs(r.angle)<=12)||retries>=24||r.rect.width()<8||r.rect.height()<8)continue;
-   Rect crop=new Rect(r.rect);crop.inset(-3,-3);if(!crop.intersect(0,0,src.getWidth(),src.getHeight()))continue;
-   if((long)crop.width()*crop.height()>250000)continue;
-   retries++;Bitmap raw=Bitmap.createBitmap(src,crop.left,crop.top,crop.width(),crop.height());Bitmap scaled=null;
+   checkCancel();if(retries>=24||r.rect.width()<8||r.rect.height()<8)continue;
+   Rect crop=new Rect(r.rect);crop.inset(-6,-6);
+   if(map.good(r.balloonId)&&occupants.getOrDefault(r.balloonId,0)==1&&Math.abs(r.angle)<=12){
+    Rect candidate=map.boxes.get(r.balloonId);
+    if((long)candidate.width()*candidate.height()<=3L*r.rect.width()*r.rect.height())crop.union(candidate);
+   }
+   if(!crop.intersect(0,0,src.getWidth(),src.getHeight())||(long)crop.width()*crop.height()>180000)continue;
+   retries++;
+   Bitmap raw=Bitmap.createBitmap(src,crop.left,crop.top,crop.width(),crop.height()),upright=null;
    try{
     Matrix transform=new Matrix();transform.postScale(2f,2f);if(Math.abs(r.angle)>12)transform.postRotate(-r.angle);
-    scaled=Bitmap.createBitmap(raw,0,0,raw.getWidth(),raw.getHeight(),transform,true);
-    Bitmap upright=Bitmap.createBitmap(scaled.getWidth(),scaled.getHeight(),Bitmap.Config.ARGB_8888);
-    try{Canvas c=new Canvas(upright);c.drawColor(Color.WHITE);c.drawBitmap(scaled,0,0,null);
+    RectF extent=new RectF(0,0,raw.getWidth(),raw.getHeight());transform.mapRect(extent);transform.postTranslate(-extent.left,-extent.top);
+    Matrix inverse=new Matrix();if(!transform.invert(inverse))continue;
+    int cw=(int)Math.ceil(extent.width()),ch=(int)Math.ceil(extent.height());if(cw<1||ch<1||(long)cw*ch>1800000)continue;
+    upright=Bitmap.createBitmap(cw,ch,Bitmap.Config.ARGB_8888);Canvas canvas=new Canvas(upright);canvas.drawColor(Color.WHITE);canvas.drawBitmap(raw,transform,new Paint(Paint.FILTER_BITMAP_FLAG));
     Text retry=Tasks.await(ocr.process(InputImage.fromBitmap(upright,0)),30,TimeUnit.SECONDS);
-    float total=0;int lines=0;for(Text.TextBlock b:retry.getTextBlocks())for(Text.Line l:b.getLines()){total+=l.getConfidence();lines++;}
-    String text=retry.getText().replace('\n',' ').trim();float confidence=lines==0?0:total/lines;
-    if(text.length()>=r.source.length()*.80&&text.length()<=r.source.length()*1.35&&confidence>r.confidence&&confidence>=.50f){r.source=text;r.confidence=confidence;}
-    }finally{upright.recycle();}
+    List<int[]> newPolys=new ArrayList<>();List<Rect> newLines=new ArrayList<>();Rect union=new Rect();float total=0;int count=0;
+    for(Text.TextBlock block:retry.getTextBlocks())for(Text.Line line:block.getLines()){
+     int[] corners=polygon(line.getCornerPoints(),line.getBoundingBox());if(corners==null)continue;
+     corners=unmap(corners,inverse,crop);Rect lineBox=polygonBounds(corners);
+     Rect check=new Rect(lineBox);if(!check.intersect(crop)||!Rect.intersects(r.rect,lineBox))continue;
+     newLines.add(check);union.union(check);total+=line.getConfidence();count++;
+     for(Text.Element e:line.getElements()){int[] poly=polygon(e.getCornerPoints(),e.getBoundingBox());if(poly!=null)newPolys.add(unmap(poly,inverse,crop));}
+    }
+    String txt=retry.getText().replace('\n',' ').trim();float conf=count==0?0:total/count;
+    boolean similar=txt.equalsIgnoreCase(r.source.trim());
+    boolean lengthOk=txt.length()>=r.source.length()*.80&&txt.length()<=r.source.length()*1.35;
+    boolean geometryOk=!union.isEmpty()&&!newPolys.isEmpty()&&crop.contains(union);
+    int observed=0;for(Text.TextBlock block:retry.getTextBlocks())observed+=block.getLines().size();
+    if(geometryOk&&count==observed&&lengthOk&&(conf>r.confidence&&conf>=.50f||similar&&conf>=r.confidence-.08f)){
+     r.source=txt;r.confidence=Math.max(conf,similar?r.confidence:0);r.rect=union;r.lines=newLines;r.polygons=newPolys;
+     // Retain the original angle for residual OCR verification on page pixels.
+     r.balloonId=map.identify(union);
+    }
    }catch(ExecutionException|TimeoutException ignored){}
-   finally{if(scaled!=null&&scaled!=raw&&scaled!=src)scaled.recycle();if(raw!=src)raw.recycle();}
+   finally{if(upright!=null)upright.recycle();if(raw!=src)raw.recycle();}
   }
   return found;
+ }
+ static int[] unmap(int[] p,Matrix inverse,Rect crop){
+  float[] f=new float[8];for(int i=0;i<8;i++)f[i]=p[i];inverse.mapPoints(f);
+  int[] out=new int[8];for(int i=0;i<8;i+=2){out[i]=Math.round(f[i])+crop.left;out[i+1]=Math.round(f[i+1])+crop.top;}return out;
  }
  static boolean near(Rect a,Rect b){
   int h=Math.max(a.height(),b.height());int gap=b.top-a.bottom;
@@ -314,12 +371,12 @@ public class MainActivity extends Activity {
    BalloonMap map=new BalloonMap(src);
    for(Region r:found){
     if(translating&&cancelled.get())throw new CancellationException();
-    List<Rect> other=new ArrayList<>();for(Region x:found)if(x!=r){if(x.lines.isEmpty())other.add(x.rect);else other.addAll(x.lines);}
+    List<Rect> other=new ArrayList<>();for(Region x:found)if(x!=r){if(!x.polygons.isEmpty()){for(int[] poly:x.polygons)other.add(polygonBounds(poly));}else if(x.lines.isEmpty())other.add(x.rect);else other.addAll(x.lines);}
     r.applied=false;
     if(r.manualBox!=null){r.applied=ManualRenderer.apply(out,r.manualBox,r.target);r.reason=r.applied?"":"Elle seçilen alana metin sığmadı";continue;}
-    if(!Quality.acceptable(r.confidence,(map.good(r.balloonId)||r.source.length()<=8)?0:r.angle,r.source,r.target)){if(r.reason.isEmpty())r.reason=Math.abs(r.angle)>12?"Eğimli metin: "+Math.round(Math.abs(r.angle))+"° • elle balon seçilebilir":"Çeviri veya güven kontrolü";continue;}
+    if(!Quality.acceptable(r.confidence,(map.good(r.balloonId)||r.source.length()<=8)?0:r.angle,r.source,r.target)){if(r.reason.isEmpty())r.reason=r.target.trim().equalsIgnoreCase(r.source.trim())?"Çeviri kaynakla aynı":r.confidence<.50f?"OCR güveni düşük":Math.abs(r.angle)>12&&r.source.length()>8&&!map.good(r.balloonId)?"Eğimli metin: "+Math.round(Math.abs(r.angle))+"°":"Çeviri veya güven kontrolü";continue;}
     Rect balloon=map.good(r.balloonId)?map.boxes.get(r.balloonId):null;
-    r.reason=GlyphRenderer.apply(src,out,cleanPage,r.rect,r.lines,r.target,other,balloon,map,r.balloonId,
+    r.reason=GlyphRenderer.apply(src,out,cleanPage,r.rect,r.lines,r.polygons,r.target,other,balloon,map,r.balloonId,
      verifier==null?null:(pixels,w,h,box)->verifyClean(verifier,pixels,w,h,box,r.angle));
     r.applied=r.reason.isEmpty();
    }
@@ -352,7 +409,7 @@ public class MainActivity extends Activity {
  static void append(Region a,Region b,String code){
   int al=Math.max(1,a.source.length()),bl=Math.max(1,b.source.length());
   a.confidence=(a.confidence*al+b.confidence*bl)/(al+bl);
-  a.rect.union(b.rect);a.lines.addAll(b.lines);if(Math.abs(b.angle)>Math.abs(a.angle))a.angle=b.angle;
+  a.rect.union(b.rect);a.lines.addAll(b.lines);a.polygons.addAll(b.polygons);if(Math.abs(b.angle)>Math.abs(a.angle))a.angle=b.angle;
   if("en".equals(code))a.source=Dialogue.join(a.source,b.source);
   else a.source+=(a.source.isEmpty()?"":" ")+b.source;
  }

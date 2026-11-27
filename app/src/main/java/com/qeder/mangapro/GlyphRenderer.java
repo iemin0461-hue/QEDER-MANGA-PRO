@@ -11,25 +11,25 @@ final class GlyphRenderer {
   int[] h=new int[lines.size()];for(int i=0;i<h.length;i++)h[i]=Math.min(lines.get(i).height(),lines.get(i).width());
   Arrays.sort(h);return Math.max(8,h[h.length/2]);
  }
- static String apply(Bitmap source,Bitmap result,Bitmap cleanedPage,Rect bounds,List<Rect> lines,String text,List<Rect> other,Rect balloon,BalloonMap map,int id,CleanVerifier verifier){
+ static String apply(Bitmap source,Bitmap result,Bitmap cleanedPage,Rect bounds,List<Rect> lines,List<int[]> polygons,String text,List<Rect> other,Rect balloon,BalloonMap map,int id,CleanVerifier verifier){
   int lineHeight=typicalHeight(lines,bounds);
   Set<String> reasons=new LinkedHashSet<>();
   for(int pad:new int[]{Math.min(90,Math.max(12,lineHeight*2)),Math.max(8,lineHeight),Math.max(4,lineHeight/2),4}){
-   String reason=attempt(source,result,cleanedPage,bounds,lines,text,other,balloon,pad,map,id,verifier);
+   String reason=attempt(source,result,cleanedPage,bounds,lines,polygons,text,other,balloon,pad,map,id,verifier);
    if(reason.isEmpty()||reason.startsWith("Temizleme sonrası OCR"))return reason;
    reasons.add(reason);
-   if(balloon!=null){reason=attempt(source,result,cleanedPage,bounds,lines,text,other,null,pad,map,id,verifier);if(reason.isEmpty()||reason.startsWith("Temizleme sonrası OCR"))return reason;reasons.add(reason);}
+   if(balloon!=null){reason=attempt(source,result,cleanedPage,bounds,lines,polygons,text,other,null,pad,map,id,verifier);if(reason.isEmpty()||reason.startsWith("Temizleme sonrası OCR"))return reason;reasons.add(reason);}
   }
   return String.join(" / ",reasons);
  }
- private static String attempt(Bitmap source,Bitmap result,Bitmap cleanedPage,Rect bounds,List<Rect> lines,String text,List<Rect> other,Rect balloon,int pad,BalloonMap map,int id,CleanVerifier verifier){
+ private static String attempt(Bitmap source,Bitmap result,Bitmap cleanedPage,Rect bounds,List<Rect> lines,List<int[]> polygons,String text,List<Rect> other,Rect balloon,int pad,BalloonMap map,int id,CleanVerifier verifier){
   if(lines.isEmpty()||bounds.isEmpty())return "OCR geometrisi boş";
   int lineHeight=typicalHeight(lines,bounds);
   Rect area=new Rect(bounds);area.inset(-pad,-pad);
   if(balloon!=null){Rect expanded=new Rect(balloon);expanded.inset(-2,-2);area.union(expanded);}
   if(!area.intersect(0,0,source.getWidth(),source.getHeight()))return "Sayfa dışında";
   int w=area.width(),h=area.height();
-  if(!Quality.safeArea(w,h,(long)source.getWidth()*source.getHeight()))return "Alan boyut sınırı: "+w+"×"+h;
+  if(w<14||h<14||(long)w*h>Math.min(650000L,(long)source.getWidth()*source.getHeight()/4))return "Alan boyut sınırı: "+w+"×"+h;
   int[] pixels=new int[w*h],current=new int[w*h];
   source.getPixels(pixels,0,w,area.left,area.top,w,h);result.getPixels(current,0,w,area.left,area.top,w,h);
   boolean[] core=new boolean[w*h],allowed=new boolean[w*h];
@@ -40,6 +40,12 @@ final class GlyphRenderer {
    if(!b.intersect(area))return "Satır kesişmiyor";
    for(int y=c.top;y<c.bottom;y++)Arrays.fill(core,(y-area.top)*w+c.left-area.left,(y-area.top)*w+c.right-area.left,true);
    for(int y=b.top;y<b.bottom;y++)Arrays.fill(allowed,(y-area.top)*w+b.left-area.left,(y-area.top)*w+b.right-area.left,true);
+  }
+  boolean precise=false;boolean[] wordCore=new boolean[w*h];
+  for(int[] polygon:polygons)precise|=TextFootprint.raster(wordCore,w,h,area.left,area.top,polygon);
+  if(precise){
+   core=TextFootprint.grow(wordCore,w,h,1);
+   allowed=TextFootprint.grow(wordCore,w,h,Math.max(4,Math.min(12,lineHeight/2)));
   }
   boolean[] footprint=core.clone(),blocked=new boolean[w*h];
   for(Rect otherBox:other){
@@ -62,7 +68,7 @@ final class GlyphRenderer {
    int[][] lineBoxes=new int[lines.size()][4];
    for(int i=0;i<lines.size();i++){Rect l=lines.get(i);lineBoxes[i]=new int[]{l.left-area.left,l.top-area.top,l.right-area.left,l.bottom-area.top};}
    for(int k=0;k<blocked.length;k++)if(current[k]!=pixels[k])blocked[k]=true;
-   mask=WhitePatch.select(pixels,w,h,lineBoxes,blocked);
+   mask=precise?null:WhitePatch.select(pixels,w,h,lineBoxes,blocked);
    clean=pixels.clone();
    if(mask!=null)for(int k=0;k<clean.length;k++)if(mask[k])clean[k]=fill;
    if(mask==null||!CleanAudit.verified(pixels,clean,footprint)){
@@ -73,6 +79,7 @@ final class GlyphRenderer {
     for(int y=box.top;y<box.bottom;y++)for(int x=box.left;x<box.right;x++){
      int k=(y-area.top)*w+x-area.left;envelope[k]=!blocked[k];
     }
+    if(precise){for(int k=0;k<envelope.length;k++)envelope[k]=allowed[k]&&!blocked[k];}
     mask=ComponentCleaner.select(pixels,w,h,footprint,envelope,blocked,lineHeight);
     if(mask==null)return "Bağlı harf temizleme güvenlik kontrolünü geçemedi";
     clean=pixels.clone();for(int k=0;k<clean.length;k++)if(mask[k])clean[k]=fill;
