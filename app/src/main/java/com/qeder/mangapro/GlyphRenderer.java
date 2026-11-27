@@ -100,11 +100,17 @@ final class GlyphRenderer {
       for(int dy:new int[]{0,-lineHeight/2,lineHeight/2,-lineHeight,lineHeight})for(int dx:new int[]{0,-lineHeight/2,lineHeight/2}){
        int left=cx+dx-usable/2,top=cy+dy-lh/2;
        if(!InkMask.placementAt(safe,w,h,over,usable,lh,left,top))continue;
-       for(int k=0;k<current.length;k++)if(mask[k])current[k]=clean[k];
-       result.setPixels(current,0,w,area.left,area.top,w,h);
+       int[] staged=current.clone();
+       for(int k=0;k<staged.length;k++)if(mask[k])staged[k]=clean[k];
+       result.setPixels(staged,0,w,area.left,area.top,w,h);
+       result.getPixels(staged,0,w,area.left,area.top,w,h);
+       if(!CleanAudit.verified(pixels,staged,footprint)){
+        result.setPixels(current,0,w,area.left,area.top,w,h);
+        return "Bitmap temizleme doğrulaması başarısız";
+       }
        if(cleanedPage!=null){
         int[] snapshot=new int[w*h];cleanedPage.getPixels(snapshot,0,w,area.left,area.top,w,h);
-        for(int k=0;k<snapshot.length;k++)if(mask[k])snapshot[k]=clean[k];
+        for(int k=0;k<snapshot.length;k++)if(mask[k])snapshot[k]=staged[k];
         cleanedPage.setPixels(snapshot,0,w,area.left,area.top,w,h);
        }
        Rect dest=new Rect(area.left+left,area.top+top,area.left+left+usable,area.top+top+lh);
