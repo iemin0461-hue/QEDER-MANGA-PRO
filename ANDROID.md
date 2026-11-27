@@ -1,0 +1,6 @@
+# Android 1.0 RC1 — ilk mobil aday
+- Android 9 ve üzeri. Bilgisayarsız; ML Kit OCR paketleri APK içinde, çeviri dil paketleri ilk kullanımda Wi-Fi üzerinden indirilir. Sonrasında yerel çeviri mümkündür. Google ML Kit, üretken Ollama veya manga-özel OCR değildir; bağlam kalitesi garanti edilmez.
+- Tek görsel seçme, dört kaynak dil seçimi, OCR güven/ açı kontrolü, Türkçe çeviri, güvenli beyaz alanlarda otomatik dizgi, öncesi/sonrası, manuel metin düzeltme, PNG dışa aktarma. Kaynak dosya hiçbir zaman yazılmaz. Büyük görseller küçültülmeden reddedilir.
+- Düşük güvenli, eğimli, renkli, taşan veya komşu OCR alanına yaklaşan bölgeler korunur. Basit beyaz alan kontrolü çizim güvenliğini garanti etmez; tüm çıktı gözle incelenmelidir. Balon sınıflandırma, gelişmiş inpainting, arşiv/PDF, batch, bağımsız ikinci çeviri denetimi ve Ollama henüz yoktur. İptal aktif ML Kit çağrısının bitmesini bekleyebilir.
+- Actions > QEDER Android APK > başarılı çalışma > Artifacts > QEDER-Manga-Pro-Android-RC1. ZIP içindeki APK test imzasıyla imzalıdır, kalıcı yayın anahtarı değildir. Cihaz testi ve gerçek manga yüzde 100/200 kalite kontrolü yapılmadan üretim onayı verilmez.
+- ML Kit: https://developers.google.com/ml-kit/vision/text-recognition/v2/android ; https://developers.google.com/ml-kit/language/translation/android
