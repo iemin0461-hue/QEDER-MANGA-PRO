@@ -1,6 +1,7 @@
 package com.qeder.mangapro;
 
 import android.graphics.*;
+import android.graphics.text.LineBreaker;
 import android.text.*;
 import java.util.List;
 
@@ -29,7 +30,7 @@ final class Renderer {
    paint.setTextSize(size);
    StaticLayout layout=StaticLayout.Builder.obtain(text,0,text.length(),paint,usable)
     .setAlignment(Layout.Alignment.ALIGN_CENTER).setIncludePad(true)
-    .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE).build();
+    .setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE).setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE).build();
    boolean fits=layout.getHeight()<=h-6;
    for(int i=0;i<layout.getLineCount();i++){
     if(layout.getLineWidth(i)>usable)fits=false;
