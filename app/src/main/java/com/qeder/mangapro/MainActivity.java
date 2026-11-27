@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setBackgroundColor(0xff111827);
-  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC8");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
+  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC9");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
   status=new TextView(this);status.setTextColor(0xffd1d5db);status.setText("Bir veya daha fazla görsel seçin");root.addView(status);
   language=new Spinner(this);language.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"İngilizce → Türkçe","Japonca → Türkçe","Korece → Türkçe","Çince → Türkçe"}));root.addView(language);
   pageSpinner=new Spinner(this);root.addView(pageSpinner);
@@ -203,7 +203,7 @@ public class MainActivity extends Activity {
        }else r.reason="OCR güveni düşük";
        stage("Sayfa "+(index+1)+"/"+batch.size()+" • Metin "+(j+1)+"/"+found.size(),(100*index+100*(j+1)/Math.max(1,found.size()))/batch.size());
       }
-      checkCancel();cleanPage=src.copy(Bitmap.Config.ARGB_8888,true);if(cleanPage==null)throw new IOException("Temizleme görüntüsü için bellek yetersiz");out=render(src,found,cleanPage);checkCancel();
+      checkCancel();cleanPage=src.copy(Bitmap.Config.ARGB_8888,true);if(cleanPage==null)throw new IOException("Temizleme görüntüsü için bellek yetersiz");out=render(src,found,cleanPage,ocr);checkCancel();
       int applied=0;for(Region r:found)if(r.applied)applied++;
       if(applied==0){
        // Keep previous successful output when a retry produces nothing.
@@ -307,8 +307,8 @@ public class MainActivity extends Activity {
   int overlap=Math.min(a.right,b.right)-Math.max(a.left,b.left);
   return gap>=-h/2&&gap<=h&&overlap>=Math.min(a.width(),b.width())/4;
  }
- Bitmap render(Bitmap src,List<Region> found){return render(src,found,null);}
- Bitmap render(Bitmap src,List<Region> found,Bitmap cleanPage){
+ Bitmap render(Bitmap src,List<Region> found){return render(src,found,null,null);}
+ Bitmap render(Bitmap src,List<Region> found,Bitmap cleanPage,TextRecognizer verifier){
   Bitmap out=src.copy(Bitmap.Config.ARGB_8888,true);if(out==null)throw new IllegalStateException("Yetersiz bellek");
   try{
    BalloonMap map=new BalloonMap(src);
@@ -319,11 +319,30 @@ public class MainActivity extends Activity {
     if(r.manualBox!=null){r.applied=ManualRenderer.apply(out,r.manualBox,r.target);r.reason=r.applied?"":"Elle seçilen alana metin sığmadı";continue;}
     if(!Quality.acceptable(r.confidence,(map.good(r.balloonId)||r.source.length()<=8)?0:r.angle,r.source,r.target)){if(r.reason.isEmpty())r.reason=Math.abs(r.angle)>12?"Eğimli metin: "+Math.round(Math.abs(r.angle))+"° • elle balon seçilebilir":"Çeviri veya güven kontrolü";continue;}
     Rect balloon=map.good(r.balloonId)?map.boxes.get(r.balloonId):null;
-    r.reason=GlyphRenderer.apply(src,out,cleanPage,r.rect,r.lines,r.target,other,balloon,map,r.balloonId);
+    r.reason=GlyphRenderer.apply(src,out,cleanPage,r.rect,r.lines,r.target,other,balloon,map,r.balloonId,
+     verifier==null?null:(pixels,w,h,box)->verifyClean(verifier,pixels,w,h,box,r.angle));
     r.applied=r.reason.isEmpty();
    }
    return out;
   }catch(RuntimeException e){out.recycle();throw e;}
+ }
+ boolean verifyClean(TextRecognizer verifier,int[] pixels,int w,int h,Rect box,float angle){
+  if(cancelled.get()||box.isEmpty()||box.left<0||box.top<0||box.right>w||box.bottom>h)return false;
+  int cw=box.width(),ch=box.height();if((long)cw*ch>250000)return false;
+  int[] crop=new int[cw*ch];
+  for(int y=0;y<ch;y++)System.arraycopy(pixels,(box.top+y)*w+box.left,crop,y*cw,cw);
+  Bitmap raw=Bitmap.createBitmap(crop,cw,ch,Bitmap.Config.ARGB_8888),rot=null;
+  try{
+   Matrix matrix=new Matrix();matrix.postScale(2f,2f);if(Math.abs(angle)>12)matrix.postRotate(-angle);
+   rot=Bitmap.createBitmap(raw,0,0,cw,ch,matrix,true);
+   Bitmap white=Bitmap.createBitmap(rot.getWidth(),rot.getHeight(),Bitmap.Config.ARGB_8888);
+   try{Canvas canvas=new Canvas(white);canvas.drawColor(Color.WHITE);canvas.drawBitmap(rot,0,0,null);
+    Text result=Tasks.await(verifier.process(InputImage.fromBitmap(white,0)),20,TimeUnit.SECONDS);
+    return !Dialogue.residualText(result.getText());
+   }finally{white.recycle();}
+  }catch(InterruptedException ex){Thread.currentThread().interrupt();return false;}
+  catch(ExecutionException|TimeoutException ex){return false;}
+  finally{if(rot!=null&&rot!=raw)rot.recycle();raw.recycle();}
  }
  File store(Bitmap bitmap)throws IOException{
   File f=File.createTempFile("qeder_page_",".png",getCacheDir());boolean ok=false;

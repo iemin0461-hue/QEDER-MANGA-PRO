@@ -5,7 +5,7 @@ final class Quality {
   return Float.isFinite(confidence) && confidence >= .50f && Float.isFinite(angle)
    && Math.abs(angle) <= 12 && source != null && !source.trim().isEmpty()
    && target != null && !target.trim().isEmpty() && !target.contains("\uFFFD")
-   && !source.trim().equalsIgnoreCase(target.trim()) && target.length() <= 500;
+   && (!source.trim().equalsIgnoreCase(target.trim())||Dialogue.sharedExpression(source,target)) && target.length() <= 500;
  }
  static boolean white(int pixel) {
   return ((pixel >>> 24)&255) == 255 && ((pixel >>> 16)&255)>=248 && ((pixel >>> 8)&255)>=248 && (pixel&255)>=248;

@@ -5,23 +5,24 @@ import android.text.*;
 import java.util.*;
 
 final class GlyphRenderer {
+ interface CleanVerifier { boolean clear(int[] pixels,int width,int height,Rect localBounds); }
  private static int typicalHeight(List<Rect> lines,Rect bounds){
   if(lines.isEmpty())return Math.max(8,bounds.height());
   int[] h=new int[lines.size()];for(int i=0;i<h.length;i++)h[i]=Math.min(lines.get(i).height(),lines.get(i).width());
   Arrays.sort(h);return Math.max(8,h[h.length/2]);
  }
- static String apply(Bitmap source,Bitmap result,Bitmap cleanedPage,Rect bounds,List<Rect> lines,String text,List<Rect> other,Rect balloon,BalloonMap map,int id){
+ static String apply(Bitmap source,Bitmap result,Bitmap cleanedPage,Rect bounds,List<Rect> lines,String text,List<Rect> other,Rect balloon,BalloonMap map,int id,CleanVerifier verifier){
   int lineHeight=typicalHeight(lines,bounds);
   Set<String> reasons=new LinkedHashSet<>();
   for(int pad:new int[]{Math.min(90,Math.max(12,lineHeight*2)),Math.max(8,lineHeight),Math.max(4,lineHeight/2),4}){
-   String reason=attempt(source,result,cleanedPage,bounds,lines,text,other,balloon,pad,map,id);
-   if(reason.isEmpty())return "";
+   String reason=attempt(source,result,cleanedPage,bounds,lines,text,other,balloon,pad,map,id,verifier);
+   if(reason.isEmpty()||reason.startsWith("Temizleme sonrası OCR"))return reason;
    reasons.add(reason);
-   if(balloon!=null){reason=attempt(source,result,cleanedPage,bounds,lines,text,other,null,pad,map,id);if(reason.isEmpty())return "";reasons.add(reason);}
+   if(balloon!=null){reason=attempt(source,result,cleanedPage,bounds,lines,text,other,null,pad,map,id,verifier);if(reason.isEmpty()||reason.startsWith("Temizleme sonrası OCR"))return reason;reasons.add(reason);}
   }
   return String.join(" / ",reasons);
  }
- private static String attempt(Bitmap source,Bitmap result,Bitmap cleanedPage,Rect bounds,List<Rect> lines,String text,List<Rect> other,Rect balloon,int pad,BalloonMap map,int id){
+ private static String attempt(Bitmap source,Bitmap result,Bitmap cleanedPage,Rect bounds,List<Rect> lines,String text,List<Rect> other,Rect balloon,int pad,BalloonMap map,int id,CleanVerifier verifier){
   if(lines.isEmpty()||bounds.isEmpty())return "OCR geometrisi boş";
   int lineHeight=typicalHeight(lines,bounds);
   Rect area=new Rect(bounds);area.inset(-pad,-pad);
@@ -56,16 +57,29 @@ final class GlyphRenderer {
   if(n==0)return "Açık zemin yok";
   int gray=(int)(sum/n),fill=Color.rgb(gray,gray,gray);
   if(mask!=null)for(int k=0;k<clean.length;k++)if(mask[k])clean[k]=fill;
+  boolean[] auditFootprint=footprint;
   if(mask==null||!CleanAudit.verified(pixels,clean,footprint)){
    int[][] lineBoxes=new int[lines.size()][4];
    for(int i=0;i<lines.size();i++){Rect l=lines.get(i);lineBoxes[i]=new int[]{l.left-area.left,l.top-area.top,l.right-area.left,l.bottom-area.top};}
    for(int k=0;k<blocked.length;k++)if(current[k]!=pixels[k])blocked[k]=true;
    mask=WhitePatch.select(pixels,w,h,lineBoxes,blocked);
-   if(mask==null)return "Temizleme doğrulanmadı: harf/sınır/örtüşme";
    clean=pixels.clone();
-   for(int k=0;k<clean.length;k++)if(mask[k])clean[k]=fill;
+   if(mask!=null)for(int k=0;k<clean.length;k++)if(mask[k])clean[k]=fill;
+   if(mask==null||!CleanAudit.verified(pixels,clean,footprint)){
+    // A line rectangle may include a speech outline. Classify connected strokes
+    // rather than wiping every dark pixel. This fallback requires a second OCR pass.
+    if(verifier==null)return "Temizleme doğrulanmadı: harf/sınır/örtüşme";
+    boolean[] envelope=new boolean[w*h];Rect box=new Rect(bounds);box.inset(-8,-8);box.intersect(area);
+    for(int y=box.top;y<box.bottom;y++)for(int x=box.left;x<box.right;x++){
+     int k=(y-area.top)*w+x-area.left;envelope[k]=!blocked[k];
+    }
+    mask=ComponentCleaner.select(pixels,w,h,footprint,envelope,blocked,lineHeight);
+    if(mask==null)return "Bağlı harf temizleme güvenlik kontrolünü geçemedi";
+    clean=pixels.clone();for(int k=0;k<clean.length;k++)if(mask[k])clean[k]=fill;
+    auditFootprint=mask;
+   }
   }
-  if(!CleanAudit.verified(pixels,clean,footprint))return "Eski koyu piksel kaldı: "+CleanAudit.residual(pixels,clean,footprint);
+  if(!CleanAudit.verified(pixels,clean,auditFootprint))return "Eski koyu piksel kaldı: "+CleanAudit.residual(pixels,clean,auditFootprint);
   for(int k=0;k<clean.length;k++)if(mask[k]&&current[k]!=pixels[k])return "Önceki dizgiyle çakışma";
   // Protected pixels include neighboring OCR and previous overlays.
   int[] safe=clean.clone();
@@ -77,8 +91,8 @@ final class GlyphRenderer {
   {
    TextPaint paint=new TextPaint(Paint.ANTI_ALIAS_FLAG);paint.setColor(Color.BLACK);paint.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));
    int cx=bounds.centerX()-area.left,cy=bounds.centerY()-area.top;
-   int maxWidth=balloon==null?Math.min(w-8,bounds.width()+lineHeight):Math.min(w-8,Math.min(balloon.width()-6,bounds.width()+lineHeight*2));
-   int maxHeight=balloon==null?Math.min(h-8,bounds.height()+lineHeight):Math.min(h-8,Math.min(balloon.height()-6,bounds.height()+lineHeight*2));
+   int maxWidth=Math.min(w-8,bounds.width()+lineHeight*4);if(balloon!=null)maxWidth=Math.min(maxWidth,balloon.width()-6);
+   int maxHeight=Math.min(h-8,bounds.height()+lineHeight*4);if(balloon!=null)maxHeight=Math.min(maxHeight,balloon.height()-6);
    for(int size:Dialogue.sizes(lineHeight+2)){
     paint.setTextSize(size);
     for(int pct:new int[]{100,85,70,55}){
@@ -100,11 +114,15 @@ final class GlyphRenderer {
       for(int dy:new int[]{0,-lineHeight/2,lineHeight/2,-lineHeight,lineHeight})for(int dx:new int[]{0,-lineHeight/2,lineHeight/2}){
        int left=cx+dx-usable/2,top=cy+dy-lh/2;
        if(!InkMask.placementAt(safe,w,h,over,usable,lh,left,top))continue;
+       if(verifier!=null){
+        Rect check=new Rect(bounds);check.inset(-4,-4);check.intersect(area);check.offset(-area.left,-area.top);
+        if(!verifier.clear(clean,w,h,check))return "Temizleme sonrası OCR: yazı kalmış veya doğrulama alınamadı";
+       }
        int[] staged=current.clone();
        for(int k=0;k<staged.length;k++)if(mask[k])staged[k]=clean[k];
        result.setPixels(staged,0,w,area.left,area.top,w,h);
        result.getPixels(staged,0,w,area.left,area.top,w,h);
-       if(!CleanAudit.verified(pixels,staged,footprint)){
+       if(!CleanAudit.verified(pixels,staged,auditFootprint)){
         result.setPixels(current,0,w,area.left,area.top,w,h);
         return "Bitmap temizleme doğrulaması başarısız";
        }

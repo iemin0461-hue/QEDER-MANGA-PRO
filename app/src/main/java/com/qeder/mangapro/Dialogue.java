@@ -11,6 +11,14 @@ final class Dialogue {
   if(a.endsWith("-")&&b.matches("^[A-Za-z].*"))return a.substring(0,a.length()-1)+b;
   return (a+" "+b).trim();
  }
+ static boolean residualText(String text){
+  return text!=null&&text.codePoints().anyMatch(c->Character.isLetterOrDigit(c)||c=='!'||c=='?'||c=='.');
+ }
+ static boolean sharedExpression(String source,String target){
+  if(source==null||target==null||!source.trim().equalsIgnoreCase(target.trim()))return false;
+  String key=source.toUpperCase(Locale.ROOT).replaceAll("[^A-Z]","");
+  return key.equals("HEY")||key.equals("AH")||key.equals("OH");
+ }
  static String shortTranslation(String text){
   String key=text.toUpperCase(Locale.ROOT).replaceAll("[^A-Z ]","").trim();
   switch(key){

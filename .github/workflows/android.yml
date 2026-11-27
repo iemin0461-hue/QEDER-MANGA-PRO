@@ -42,16 +42,16 @@ jobs:
           test -s "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          cp "$APK" "$GITHUB_WORKSPACE/dist/QEDER_Manga_Pro_Android_RC8.apk"
-          test -s "$GITHUB_WORKSPACE/dist/QEDER_Manga_Pro_Android_RC8.apk"
+          cp "$APK" "$GITHUB_WORKSPACE/dist/QEDER_Manga_Pro_Android_RC9.apk"
+          test -s "$GITHUB_WORKSPACE/dist/QEDER_Manga_Pro_Android_RC9.apk"
           ls -lh "$GITHUB_WORKSPACE/dist/"
-          sha256sum "$GITHUB_WORKSPACE/dist/QEDER_Manga_Pro_Android_RC8.apk"
-      - name: Upload RC8 APK (required)
+          sha256sum "$GITHUB_WORKSPACE/dist/QEDER_Manga_Pro_Android_RC9.apk"
+      - name: Upload RC9 APK (required)
         id: apk_upload
         uses: actions/upload-artifact@v4
         with:
-          name: QEDER-Manga-Pro-Android-RC8
-          path: ${{ github.workspace }}/dist/QEDER_Manga_Pro_Android_RC8.apk
+          name: QEDER-Manga-Pro-Android-RC9
+          path: ${{ github.workspace }}/dist/QEDER_Manga_Pro_Android_RC9.apk
           if-no-files-found: error
           compression-level: 0
       - name: Confirm APK artifact
@@ -63,7 +63,7 @@ jobs:
           set -euo pipefail
           test -n "$APK_ARTIFACT_ID"
           test -n "$APK_ARTIFACT_URL"
-          printf '## Android APK\n\n[Download RC8 APK ZIP](%s)\n' "$APK_ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+          printf '## Android APK\n\n[Download RC9 APK ZIP](%s)\n' "$APK_ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
