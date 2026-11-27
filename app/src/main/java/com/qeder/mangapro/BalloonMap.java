@@ -35,7 +35,7 @@ final class BalloonMap {
    Rect b=new Rect(minX*step,minY*step,Math.min(src.getWidth(),(maxX+1)*step),Math.min(src.getHeight(),(maxY+1)*step));
    boxes.add(b);
    long area=(long)(maxX-minX+1)*(maxY-minY+1);
-   valid.add(BalloonRules.acceptComponent(edge,tail,area,n,b.width(),b.height())||BalloonRules.acceptClipped(edgeMask,tail,area,n,b.width(),b.height()));
+   valid.add(BalloonRules.acceptComponent(edge,tail,area,n,b.width(),b.height())||BalloonRules.acceptClipped(edgeMask,tail,area,n,b.width(),b.height())||BalloonSplit.corner(edgeMask,tail,area,n,b.width(),b.height()));
   }
  }
  int at(int x,int y){if(x<0||y<0||x/step>=width||y/step>=height)return -1;return labels[(y/step)*width+x/step];}

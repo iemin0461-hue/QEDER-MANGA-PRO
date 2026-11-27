@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setBackgroundColor(0xff111827);
-  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC12");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
+  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC13");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
   status=new TextView(this);status.setTextColor(0xffd1d5db);status.setText("Bir veya daha fazla görsel seçin");root.addView(status);
   language=new Spinner(this);language.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"İngilizce → Türkçe","Japonca → Türkçe","Korece → Türkçe","Çince → Türkçe"}));root.addView(language);
   pageSpinner=new Spinner(this);root.addView(pageSpinner);
@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
    final Page p=current();final int w=original.getWidth(),h=original.getHeight();busy=true;controls();
    worker.execute(()->{
     try{
-     org.json.JSONObject root=new org.json.JSONObject();root.put("version","RC12");root.put("width",w);root.put("height",h);root.put("language",p.languageCode);root.put("state",p.state);
+     org.json.JSONObject root=new org.json.JSONObject();root.put("version","RC13");root.put("width",w);root.put("height",h);root.put("language",p.languageCode);root.put("state",p.state);
      org.json.JSONArray items=new org.json.JSONArray();
      for(Region r:p.regions){
       org.json.JSONObject item=new org.json.JSONObject();item.put("bounds",rectJson(r.rect));item.put("source",r.source);item.put("target",r.target);item.put("confidence",Float.isFinite(r.confidence)?r.confidence:0);item.put("angle",Float.isFinite(r.angle)?r.angle:0);item.put("balloonId",r.balloonId);item.put("applied",r.applied);item.put("fontPx",r.fontPx);item.put("minFontPx",r.minFontPx);item.put("reason",r.reason);
@@ -142,7 +142,7 @@ public class MainActivity extends Activity {
  }
  static org.json.JSONArray rectJson(Rect r){org.json.JSONArray a=new org.json.JSONArray();a.put(r.left);a.put(r.top);a.put(r.right);a.put(r.bottom);return a;}
  void exportDiagnostic(){
-  Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.putExtra(Intent.EXTRA_TITLE,"QEDER_RC12_OCR_"+(active+1)+".json");startActivityForResult(i,105);
+  Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.putExtra(Intent.EXTRA_TITLE,"QEDER_RC13_OCR_"+(active+1)+".json");startActivityForResult(i,105);
  }
  static int[] polygon(Point[] points,Rect fallback){
   if(points!=null&&points.length==4){int[] a=new int[8];for(int i=0;i<4;i++){a[i*2]=points[i].x;a[i*2+1]=points[i].y;}return a;}
@@ -259,6 +259,7 @@ public class MainActivity extends Activity {
   Text detected=Tasks.await(ocr.process(InputImage.fromBitmap(src,0)),120,TimeUnit.SECONDS);
   List<Region> found=new ArrayList<>();BalloonMap map=new BalloonMap(src);
   Map<Integer,List<Region>> groups=new LinkedHashMap<>();
+  int splitBudget=8;
   for(Text.TextBlock block:detected.getTextBlocks()){
    Region pending=null;Rect previous=null;
    for(Text.Line line:block.getLines()){
@@ -267,6 +268,15 @@ public class MainActivity extends Activity {
     Region single=new Region(box);single.lines.add(box);single.source=line.getText().trim();single.confidence=line.getConfidence();single.angle=line.getAngle();
     for(Text.Element e:line.getElements()){int[] poly=polygon(e.getCornerPoints(),e.getBoundingBox());if(poly!=null)single.polygons.add(poly);}
     if(single.polygons.isEmpty()){int[] poly=polygon(line.getCornerPoints(),box);if(poly!=null)single.polygons.add(poly);}
+    List<Region> separated=Collections.emptyList();
+    if("en".equals(code)&&splitBudget>0&&Math.abs(single.angle)<15&&box.width()>box.height()*1.5f){
+     separated=splitLine(ocr,src,map,single);if(!separated.isEmpty())splitBudget--;
+    }
+    if(!separated.isEmpty()){
+     if(pending!=null){found.add(pending);pending=null;}previous=null;
+     for(Region part:separated)groups.computeIfAbsent(part.balloonId,k->new ArrayList<>()).add(part);
+     continue;
+    }
     int id=map.identify(box);
     if(id>0){
      if(pending!=null){found.add(pending);pending=null;}previous=null;
@@ -356,7 +366,63 @@ public class MainActivity extends Activity {
    }catch(ExecutionException|TimeoutException ignored){}
    finally{if(upright!=null)upright.recycle();if(raw!=src)raw.recycle();}
   }
+  if("en".equals(code)){
+   int repairBudget=8;
+   for(Region r:found){checkCancel();if(repairBudget<=0)break;
+    if(r.source.length()<=6&&r.confidence<.70f&&Math.abs(r.angle)<12&&map.good(r.balloonId)&&Dialogue.shortTranslation(r.source)==null){
+     repairBudget--;repairShort(ocr,src,map,r);
+    }
+   }
+  }
   return found;
+ }
+ List<Region> splitLine(TextRecognizer ocr,Bitmap src,BalloonMap map,Region single)throws InterruptedException{
+  Rect crop=single.rect;int w=crop.width(),h=crop.height();
+  if(w<8||h<5||(long)w*h>90000)return Collections.emptyList();
+  int[] labels=new int[w*h],pixels=new int[w*h];boolean[] valid=new boolean[map.valid.size()];
+  for(int i=0;i<valid.length;i++)valid[i]=map.good(i);
+  for(int y=0;y<h;y++)for(int x=0;x<w;x++)labels[y*w+x]=map.at(crop.left+x,crop.top+y);
+  int[] ids=BalloonSplit.competing(labels,w,h,valid);if(ids.length!=2)return Collections.emptyList();
+  int[] owners=BalloonSplit.owners(labels,w,h,ids[0],ids[1]);src.getPixels(pixels,0,w,crop.left,crop.top,w,h);
+  List<Region> parts=new ArrayList<>();
+  for(int id:ids){
+   checkCancel();int[] isolated=pixels.clone();for(int k=0;k<isolated.length;k++)if(owners[k]!=id)isolated[k]=Color.WHITE;
+   Region read=readCrop(ocr,isolated,crop,id);
+   if(read==null||read.confidence<.45f)return Collections.emptyList();
+   parts.add(read);
+  }
+  if(Rect.intersects(parts.get(0).rect,parts.get(1).rect))return Collections.emptyList();
+  String original=OcrFrame.key(single.source),first=OcrFrame.key(parts.get(0).source),second=OcrFrame.key(parts.get(1).source);
+  if(first.length()<2||second.length()<2||(!original.equals(first+second)&&!original.equals(second+first)))return Collections.emptyList();
+  return parts;
+ }
+ void repairShort(TextRecognizer ocr,Bitmap src,BalloonMap map,Region r)throws InterruptedException{
+  Rect crop=new Rect(map.boxes.get(r.balloonId));crop.union(r.rect);crop.inset(-8,-8);
+  if(!crop.intersect(0,0,src.getWidth(),src.getHeight())||crop.width()<3||crop.height()<3||(long)crop.width()*crop.height()>25000)return;
+  int[] pixels=new int[crop.width()*crop.height()];src.getPixels(pixels,0,crop.width(),crop.left,crop.top,crop.width(),crop.height());
+  Region read=readCrop(ocr,OcrFrame.clear(pixels,crop.width(),crop.height()),crop,r.balloonId);
+  if(read==null||read.confidence<.50f||Dialogue.shortTranslation(read.source)==null||!OcrFrame.oneEdit(r.source,read.source)||!Rect.intersects(r.rect,read.rect))return;
+  r.source=read.source;r.confidence=read.confidence;r.lines=read.lines;r.polygons=read.polygons;r.rect.union(read.rect);
+ }
+ Region readCrop(TextRecognizer ocr,int[] pixels,Rect crop,int id)throws InterruptedException{
+  int w=crop.width(),h=crop.height();Bitmap raw=Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888),scaled=null;
+  try{
+   scaled=Bitmap.createScaledBitmap(raw,w*3,h*3,true);
+   Text text=Tasks.await(ocr.process(InputImage.fromBitmap(scaled,0)),20,TimeUnit.SECONDS);
+   Region out=new Region(new Rect());float sum=0;int count=0;
+   Matrix inverse=new Matrix();inverse.setScale(1f/3,1f/3);
+   for(Text.TextBlock block:text.getTextBlocks())for(Text.Line line:block.getLines()){
+    int[] poly=polygon(line.getCornerPoints(),line.getBoundingBox());if(poly==null)continue;
+    poly=unmap(poly,inverse,crop);Rect r=polygonBounds(poly);if(r.isEmpty()||!crop.contains(r))return null;
+    out.lines.add(r);out.rect.union(r);sum+=line.getConfidence();count++;if(Math.abs(line.getAngle())>Math.abs(out.angle))out.angle=line.getAngle();
+    int before=out.polygons.size();for(Text.Element e:line.getElements()){
+     int[] word=polygon(e.getCornerPoints(),e.getBoundingBox());if(word!=null){word=unmap(word,inverse,crop);if(!crop.contains(polygonBounds(word)))return null;out.polygons.add(word);}
+    }if(out.polygons.size()==before)out.polygons.add(poly);
+   }
+   out.source=text.getText().replace('\n',' ').trim();out.confidence=count==0?0:sum/count;out.balloonId=id;
+   return out.source.isEmpty()||out.rect.isEmpty()||!Float.isFinite(out.confidence)?null:out;
+  }catch(ExecutionException|TimeoutException ex){return null;}
+  finally{if(scaled!=null&&scaled!=raw)scaled.recycle();raw.recycle();}
  }
  static int[] unmap(int[] p,Matrix inverse,Rect crop){
   float[] f=new float[8];for(int i=0;i<8;i++)f[i]=p[i];inverse.mapPoints(f);
