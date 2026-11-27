@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
  private boolean showOriginal=false,updatingSpinner=false;
  private final String[] codes={"en","ja","ko","zh"};
  static final class Region {
-  Rect rect;List<Rect> lines=new ArrayList<>();List<int[]> polygons=new ArrayList<>();String source="",target="",reason="",rawSource="",reviewReason="";float confidence,angle;int balloonId,fontPx,minFontPx;boolean applied,geometryReview;Rect manualBox;
+  Rect rect;List<Rect> lines=new ArrayList<>();List<int[]> polygons=new ArrayList<>();String source="",target="",reason="",rawSource="",reviewReason="",cleanCheck="";float confidence,angle;int balloonId,fontPx,minFontPx;boolean applied,geometryReview;Rect manualBox;
   Region(Rect r){rect=new Rect(r);}
  }
  static final class Page {
@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setBackgroundColor(0xff111827);
-  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC14");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
+  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC15");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
   status=new TextView(this);status.setTextColor(0xffd1d5db);status.setText("Bir veya daha fazla görsel seçin");root.addView(status);
   language=new Spinner(this);language.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"İngilizce → Türkçe","Japonca → Türkçe","Korece → Türkçe","Çince → Türkçe"}));root.addView(language);
   pageSpinner=new Spinner(this);root.addView(pageSpinner);
@@ -111,10 +111,10 @@ public class MainActivity extends Activity {
    final Page p=current();final int w=original.getWidth(),h=original.getHeight();busy=true;controls();
    worker.execute(()->{
     try{
-     org.json.JSONObject root=new org.json.JSONObject();root.put("version","RC14");root.put("width",w);root.put("height",h);root.put("language",p.languageCode);root.put("state",p.state);
+     org.json.JSONObject root=new org.json.JSONObject();root.put("version","RC15");root.put("width",w);root.put("height",h);root.put("language",p.languageCode);root.put("state",p.state);
      org.json.JSONArray items=new org.json.JSONArray();
      for(Region r:p.regions){
-      org.json.JSONObject item=new org.json.JSONObject();item.put("bounds",rectJson(r.rect));item.put("source",r.source);item.put("rawSource",r.rawSource);item.put("reviewReason",r.reviewReason);item.put("target",r.target);item.put("confidence",Float.isFinite(r.confidence)?r.confidence:0);item.put("angle",Float.isFinite(r.angle)?r.angle:0);item.put("balloonId",r.balloonId);item.put("applied",r.applied);item.put("fontPx",r.fontPx);item.put("minFontPx",r.minFontPx);item.put("reason",r.reason);
+      org.json.JSONObject item=new org.json.JSONObject();item.put("bounds",rectJson(r.rect));item.put("source",r.source);item.put("rawSource",r.rawSource);item.put("reviewReason",r.reviewReason);item.put("cleanCheck",r.cleanCheck);item.put("target",r.target);item.put("confidence",Float.isFinite(r.confidence)?r.confidence:0);item.put("angle",Float.isFinite(r.angle)?r.angle:0);item.put("balloonId",r.balloonId);item.put("applied",r.applied);item.put("fontPx",r.fontPx);item.put("minFontPx",r.minFontPx);item.put("reason",r.reason);
       org.json.JSONArray lines=new org.json.JSONArray(),words=new org.json.JSONArray();for(Rect line:r.lines)lines.put(rectJson(line));for(int[] poly:r.polygons){org.json.JSONArray points=new org.json.JSONArray();for(int point:poly)points.put(point);words.put(points);}item.put("lines",lines);item.put("wordPolygons",words);items.put(item);
      }
      root.put("regions",items);
@@ -142,7 +142,7 @@ public class MainActivity extends Activity {
  }
  static org.json.JSONArray rectJson(Rect r){org.json.JSONArray a=new org.json.JSONArray();a.put(r.left);a.put(r.top);a.put(r.right);a.put(r.bottom);return a;}
  void exportDiagnostic(){
-  Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.putExtra(Intent.EXTRA_TITLE,"QEDER_RC14_OCR_"+(active+1)+".json");startActivityForResult(i,105);
+  Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.putExtra(Intent.EXTRA_TITLE,"QEDER_RC15_OCR_"+(active+1)+".json");startActivityForResult(i,105);
  }
  static int[] polygon(Point[] points,Rect fallback){
   if(points!=null&&points.length==4){int[] a=new int[8];for(int i=0;i<4;i++){a[i*2]=points[i].x;a[i*2+1]=points[i].y;}return a;}
@@ -225,13 +225,15 @@ public class MainActivity extends Activity {
        if(!r.reviewReason.isEmpty()){r.reason=r.reviewReason;continue;}
        if(r.confidence>=.50f){
         try{
-         if("en".equals(code))r.source=TranslationGuard.normalize(Dialogue.normalize(r.source));
-         String shortText="en".equals(code)?TranslationGuard.phrase(r.source):null;
+         if("en".equals(code))r.source=TurkishText.normalize(TranslationGuard.normalize(Dialogue.normalize(r.source)));
+         String shortText="en".equals(code)?TurkishText.phrase(r.source):null;
+         if(shortText==null&&"en".equals(code))shortText=TranslationGuard.phrase(r.source);
          if(shortText==null&&"en".equals(code))shortText=Dialogue.shortTranslation(r.source);
          r.target=shortText!=null?shortText:Tasks.await(translator.translate(r.source),45,TimeUnit.SECONDS);
          if("en".equals(code)){
-          r.target=Dialogue.polish(r.target);
+          r.target=TurkishText.polish(Dialogue.polish(r.target));
           r.reviewReason=TranslationGuard.reason(r.source,r.target);
+          if(r.reviewReason.isEmpty()&&TurkishText.literalIdiom(r.source,r.target))r.reviewReason="Çeviri denetimi: deyim kelimesi kelimesine çevrildi";
           if(r.reviewReason.isEmpty()&&Dialogue.suspicious(r.source,r.target))r.reviewReason="Çeviri denetimi: eksik/İngilizce kalıntı";
           if(!r.reviewReason.isEmpty())r.reason=r.reviewReason;
          }
@@ -487,23 +489,26 @@ public class MainActivity extends Activity {
    for(Region r:found){
     if(translating&&cancelled.get())throw new CancellationException();
     List<Rect> other=new ArrayList<>();for(Region x:found)if(x!=r){if(!x.polygons.isEmpty()){for(int[] poly:x.polygons)other.add(polygonBounds(poly));}else if(x.lines.isEmpty())other.add(x.rect);else other.addAll(x.lines);}
-    r.applied=false;r.fontPx=0;r.minFontPx=0;
+    r.applied=false;r.fontPx=0;r.minFontPx=0;r.cleanCheck="Çalıştırılmadı";
     if(r.manualBox!=null){r.applied=ManualRenderer.apply(out,r.manualBox,r.target);r.reason=r.applied?"":"Elle seçilen alana metin sığmadı";continue;}
     if(!r.reviewReason.isEmpty()){r.reason=r.reviewReason;continue;}
+    if(!Float.isFinite(r.confidence)||r.confidence<.50f){r.reason="OCR güveni düşük";continue;}
     if(!map.good(r.balloonId)){r.reason="Balon sınırı belirsiz / çizim üzeri yazı: otomatik silme yapılmadı";continue;}
     if(!Quality.acceptable(r.confidence,(map.good(r.balloonId)||r.source.length()<=8)?0:r.angle,r.source,r.target)){if(r.reason.isEmpty())r.reason=r.target.trim().equalsIgnoreCase(r.source.trim())?"Çeviri kaynakla aynı":r.confidence<.50f?"OCR güveni düşük":Math.abs(r.angle)>12&&r.source.length()>8&&!map.good(r.balloonId)?"Eğimli metin: "+Math.round(Math.abs(r.angle))+"°":"Çeviri veya güven kontrolü";continue;}
     Rect balloon=map.good(r.balloonId)?map.boxes.get(r.balloonId):null;
     int[] fontInfo=new int[2];
     r.reason=GlyphRenderer.apply(src,out,cleanPage,r.rect,r.lines,r.polygons,r.target,other,balloon,map,r.balloonId,
-     verifier==null?null:(pixels,w,h,box)->verifyClean(verifier,pixels,w,h,box,r.angle),fontInfo);
+     verifier==null?null:(pixels,w,h,box)->verifyClean(verifier,pixels,w,h,box,r.angle,r),fontInfo);
     r.fontPx=fontInfo[0];r.minFontPx=fontInfo[1];r.applied=r.reason.isEmpty();
+    if(!r.applied&&r.reason.startsWith("Temizleme sonrası OCR"))r.reason="Temizleme sonrası OCR: "+r.cleanCheck;
    }
    return out;
   }catch(RuntimeException e){out.recycle();throw e;}
  }
- boolean verifyClean(TextRecognizer verifier,int[] pixels,int w,int h,Rect box,float angle){
-  if((translating&&cancelled.get())||box.isEmpty()||box.left<0||box.top<0||box.right>w||box.bottom>h)return false;
-  int cw=box.width(),ch=box.height();if((long)cw*ch>250000)return false;
+ boolean verifyClean(TextRecognizer verifier,int[] pixels,int w,int h,Rect box,float angle,Region region){
+  if(translating&&cancelled.get()){region.cleanCheck="İptal";return false;}
+  if(box.isEmpty()||box.left<0||box.top<0||box.right>w||box.bottom>h){region.cleanCheck="Geçersiz doğrulama alanı";return false;}
+  int cw=box.width(),ch=box.height();if((long)cw*ch>250000){region.cleanCheck="Doğrulama alanı boyut sınırı";return false;}
   int[] crop=new int[cw*ch];
   for(int y=0;y<ch;y++)System.arraycopy(pixels,(box.top+y)*w+box.left,crop,y*cw,cw);
   Bitmap raw=Bitmap.createBitmap(crop,cw,ch,Bitmap.Config.ARGB_8888),rot=null;
@@ -513,10 +518,12 @@ public class MainActivity extends Activity {
    Bitmap white=Bitmap.createBitmap(rot.getWidth(),rot.getHeight(),Bitmap.Config.ARGB_8888);
    try{Canvas canvas=new Canvas(white);canvas.drawColor(Color.WHITE);canvas.drawBitmap(rot,0,0,null);
     Text result=Tasks.await(verifier.process(InputImage.fromBitmap(white,0)),20,TimeUnit.SECONDS);
-    return !Dialogue.residualText(result.getText());
+    boolean clear=!Dialogue.residualText(result.getText());
+    region.cleanCheck=clear?"OCR metin bulmadı":"OCR kalıntı adayı algıladı";return clear;
    }finally{white.recycle();}
-  }catch(InterruptedException ex){Thread.currentThread().interrupt();return false;}
-  catch(ExecutionException|TimeoutException ex){return false;}
+  }catch(InterruptedException ex){Thread.currentThread().interrupt();region.cleanCheck="Doğrulama kesildi";return false;}
+  catch(TimeoutException ex){region.cleanCheck="OCR zaman aşımı";return false;}
+  catch(ExecutionException ex){region.cleanCheck="OCR motoru hata verdi";return false;}
   finally{if(rot!=null&&rot!=raw)rot.recycle();raw.recycle();}
  }
  File store(Bitmap bitmap)throws IOException{
