@@ -111,9 +111,9 @@ public class MainActivity extends Activity {
     Text detected=Tasks.await(ocr.process(InputImage.fromBitmap(input,0)),120,TimeUnit.SECONDS);
     checkCancel();
     if(detected.getTextBlocks().isEmpty())throw new IllegalStateException("Metin bulunamadı; orijinal korundu.");
-    stage("Dil modeli hazırlanıyor (ilk kullanımda Wi-Fi gerekir)…",20);
+    stage("Dil modeli hazırlanıyor (ilk indirmede Wi-Fi veya mobil veri kullanılabilir)…",20);
     translator=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(code).setTargetLanguage(TranslateLanguage.TURKISH).build());
-    Tasks.await(translator.downloadModelIfNeeded(new DownloadConditions.Builder().requireWifi().build()),300,TimeUnit.SECONDS);
+    Tasks.await(translator.downloadModelIfNeeded(new DownloadConditions.Builder().build()),300,TimeUnit.SECONDS);
     checkCancel();
     List<Region> found=new ArrayList<>();
     List<Text.TextBlock> blocks=detected.getTextBlocks();int i=0;
