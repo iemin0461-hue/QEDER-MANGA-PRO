@@ -5,8 +5,13 @@ import android.text.*;
 import java.util.*;
 
 final class GlyphRenderer {
+ private static int typicalHeight(List<Rect> lines,Rect bounds){
+  if(lines.isEmpty())return Math.max(8,bounds.height());
+  int[] h=new int[lines.size()];for(int i=0;i<h.length;i++)h[i]=Math.min(lines.get(i).height(),lines.get(i).width());
+  Arrays.sort(h);return Math.max(8,h[h.length/2]);
+ }
  static String apply(Bitmap source,Bitmap result,Rect bounds,List<Rect> lines,String text,List<Rect> other,Rect balloon,BalloonMap map,int id){
-  int lineHeight=Math.max(8,bounds.height()/Math.max(1,lines.size()));
+  int lineHeight=typicalHeight(lines,bounds);
   Set<String> reasons=new LinkedHashSet<>();
   for(int pad:new int[]{Math.min(90,Math.max(12,lineHeight*2)),Math.max(8,lineHeight),Math.max(4,lineHeight/2),4}){
    String reason=attempt(source,result,bounds,lines,text,other,balloon,pad,map,id);
@@ -18,7 +23,7 @@ final class GlyphRenderer {
  }
  private static String attempt(Bitmap source,Bitmap result,Rect bounds,List<Rect> lines,String text,List<Rect> other,Rect balloon,int pad,BalloonMap map,int id){
   if(lines.isEmpty()||bounds.isEmpty())return "OCR geometrisi boş";
-  int lineHeight=Math.max(8,bounds.height()/Math.max(1,lines.size()));
+  int lineHeight=typicalHeight(lines,bounds);
   Rect area=new Rect(bounds);area.inset(-pad,-pad);
   if(balloon!=null){Rect expanded=new Rect(balloon);expanded.inset(-2,-2);area.union(expanded);}
   if(!area.intersect(0,0,source.getWidth(),source.getHeight()))return "Sayfa dışında";
@@ -64,12 +69,12 @@ final class GlyphRenderer {
    int cx=bounds.centerX()-area.left,cy=bounds.centerY()-area.top;
    int maxWidth=balloon==null?Math.min(w-8,bounds.width()+lineHeight):Math.min(w-8,Math.min(balloon.width()-6,bounds.width()+lineHeight*2));
    int maxHeight=balloon==null?Math.min(h-8,bounds.height()+lineHeight):Math.min(h-8,Math.min(balloon.height()-6,bounds.height()+lineHeight*2));
-   int[] over=new int[w*h];int tries=0;
-   for(int size=Math.min(80,lineHeight+2);size>=8;size--){
+   int[] over=new int[w*h];
+   for(int size:Dialogue.sizes(lineHeight+2)){
     paint.setTextSize(size);
-    for(int pct:new int[]{95,80,65,50}){
+    for(int pct:new int[]{100,85,70,55}){
      int usable=maxWidth*pct/100;if(usable<12)continue;
-     StaticLayout layout=StaticLayout.Builder.obtain(text,0,text.length(),paint,usable).setAlignment(Layout.Alignment.ALIGN_CENTER).setIncludePad(true).setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE).setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE).build();
+     StaticLayout layout=StaticLayout.Builder.obtain(text,0,text.length(),paint,usable).setAlignment(Layout.Alignment.ALIGN_CENTER).setIncludePad(false).setLineSpacing(0f,.93f).setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE).setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE).build();
      if(layout.getHeight()>maxHeight)continue;
      boolean fits=true;
      for(int i=0;i<layout.getLineCount();i++){
@@ -77,8 +82,7 @@ final class GlyphRenderer {
       if(layout.getLineWidth(i)>usable||(end<text.length()&&end>0&&!Character.isWhitespace(text.charAt(end-1))&&!Character.isWhitespace(text.charAt(end))))fits=false;
      }
      if(!fits)continue;
-     for(int dy:new int[]{0,-lineHeight/2,lineHeight/2})for(int dx:new int[]{0,-lineHeight/2,lineHeight/2}){
-      if(++tries>360)return "Dizgi deneme sınırı";
+     for(int dy:new int[]{0,-lineHeight/2,lineHeight/2,-lineHeight,lineHeight})for(int dx:new int[]{0,-lineHeight/2,lineHeight/2}){
       int left=cx+dx-usable/2,top=cy+dy-layout.getHeight()/2;
       if(left<2||top<2||left+usable>w-2||top+layout.getHeight()>h-2)continue;
       overlay.eraseColor(Color.TRANSPARENT);int save=canvas.save();canvas.translate(left,top);layout.draw(canvas);canvas.restoreToCount(save);

@@ -49,7 +49,8 @@ final class BalloonMap {
   int best=0,count=0;for(Map.Entry<Integer,Integer> e:votes.entrySet())if(e.getValue()>count){best=e.getKey();count=e.getValue();}
   if(best==0||!BalloonRules.agrees(count,total))return 0;
   Rect b=boxes.get(best);
-  if(r.left<b.left-step||r.top<b.top-step||r.right>b.right+step||r.bottom>b.bottom+step)return 0;
+  int tolerance=Math.max(step,Math.min(6,Math.min(r.width(),r.height())/5));
+  if(r.left<b.left-tolerance||r.top<b.top-tolerance||r.right>b.right+tolerance||r.bottom>b.bottom+tolerance)return 0;
   return best;
  }
 }
