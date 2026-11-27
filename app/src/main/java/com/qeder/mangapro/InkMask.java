@@ -31,6 +31,18 @@ final class InkMask {
   }
   return removed>=2?erase:null;
  }
+ static boolean placementAt(int[] clean,int w,int h,int[] overlay,int ow,int oh,int left,int top){
+  if(clean.length!=w*h||overlay.length!=ow*oh||left<0||top<0||left+ow>w||top+oh>h)return false;
+  boolean any=false;
+  for(int y=0;y<oh;y++)for(int x=0;x<ow;x++){
+   if((overlay[y*ow+x]>>>24)==0)continue;
+   any=true;int gx=left+x,gy=top+y;
+   if(gx<2||gy<2||gx>=w-2||gy>=h-2)return false;
+   int k=gy*w+gx;
+   for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++)if(!Quality.lightBackground(clean[k+dy*w+dx]))return false;
+  }
+  return any;
+ }
  static boolean placementSafe(int[] clean,int[] overlay,int[] original,int w,int h){
   if(clean.length!=w*h||overlay.length!=clean.length||original.length!=clean.length)return false;
   boolean any=false;

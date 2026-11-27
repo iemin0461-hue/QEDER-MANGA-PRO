@@ -63,13 +63,11 @@ final class GlyphRenderer {
    Rect b=new Rect(otherBox);if(!b.intersect(area))continue;
    for(int y=b.top;y<b.bottom;y++)Arrays.fill(safe,(y-area.top)*w+b.left-area.left,(y-area.top)*w+b.right-area.left,Color.BLACK);
   }
-  Bitmap overlay=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
-  try{
-   Canvas canvas=new Canvas(overlay);TextPaint paint=new TextPaint(Paint.ANTI_ALIAS_FLAG);paint.setColor(Color.BLACK);paint.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));
+  {
+   TextPaint paint=new TextPaint(Paint.ANTI_ALIAS_FLAG);paint.setColor(Color.BLACK);paint.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));
    int cx=bounds.centerX()-area.left,cy=bounds.centerY()-area.top;
    int maxWidth=balloon==null?Math.min(w-8,bounds.width()+lineHeight):Math.min(w-8,Math.min(balloon.width()-6,bounds.width()+lineHeight*2));
    int maxHeight=balloon==null?Math.min(h-8,bounds.height()+lineHeight):Math.min(h-8,Math.min(balloon.height()-6,bounds.height()+lineHeight*2));
-   int[] over=new int[w*h];
    for(int size:Dialogue.sizes(lineHeight+2)){
     paint.setTextSize(size);
     for(int pct:new int[]{100,85,70,55}){
@@ -82,21 +80,25 @@ final class GlyphRenderer {
       if(layout.getLineWidth(i)>usable||(end<text.length()&&end>0&&!Character.isWhitespace(text.charAt(end-1))&&!Character.isWhitespace(text.charAt(end))))fits=false;
      }
      if(!fits)continue;
-     for(int dy:new int[]{0,-lineHeight/2,lineHeight/2,-lineHeight,lineHeight})for(int dx:new int[]{0,-lineHeight/2,lineHeight/2}){
-      int left=cx+dx-usable/2,top=cy+dy-layout.getHeight()/2;
-      if(left<2||top<2||left+usable>w-2||top+layout.getHeight()>h-2)continue;
-      overlay.eraseColor(Color.TRANSPARENT);int save=canvas.save();canvas.translate(left,top);layout.draw(canvas);canvas.restoreToCount(save);
-      overlay.getPixels(over,0,w,0,0,w,h);
-      if(!InkMask.placementSafe(safe,over,pixels,w,h))continue;
-      // Write only the erased strokes and rendered glyphs, retaining every other pixel.
-      for(int k=0;k<current.length;k++)if(mask[k])current[k]=clean[k];
-      result.setPixels(current,0,w,area.left,area.top,w,h);
-      new Canvas(result).drawBitmap(overlay,null,area,null);
-      return "";
-     }
+     int lh=layout.getHeight();
+     if(lh<=0||usable>w-4||lh>h-4)continue;
+     Bitmap overlay=Bitmap.createBitmap(usable,lh,Bitmap.Config.ARGB_8888);
+     try{
+      layout.draw(new Canvas(overlay));
+      int[] over=new int[usable*lh];overlay.getPixels(over,0,usable,0,0,usable,lh);
+      for(int dy:new int[]{0,-lineHeight/2,lineHeight/2,-lineHeight,lineHeight})for(int dx:new int[]{0,-lineHeight/2,lineHeight/2}){
+       int left=cx+dx-usable/2,top=cy+dy-lh/2;
+       if(!InkMask.placementAt(safe,w,h,over,usable,lh,left,top))continue;
+       for(int k=0;k<current.length;k++)if(mask[k])current[k]=clean[k];
+       result.setPixels(current,0,w,area.left,area.top,w,h);
+       Rect dest=new Rect(area.left+left,area.top+top,area.left+left+usable,area.top+top+lh);
+       new Canvas(result).drawBitmap(overlay,null,dest,null);
+       return "";
+      }
+     }finally{overlay.recycle();}
     }
    }
-  }finally{overlay.recycle();}
+  }
   return "Türkçe yazı sığmadı veya çizimle çakıştı";
  }
 }

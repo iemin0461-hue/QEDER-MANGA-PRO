@@ -248,7 +248,7 @@ public class MainActivity extends Activity {
     int best=-1,gapBest=Integer.MAX_VALUE;
     for(int j=i+1;j<found.size();j++){
      Region next=found.get(j);int gap=next.rect.top-first.rect.bottom;
-     if(gap>Math.max(8,first.rect.height()/2))break;
+     if(gap>Math.min(45,Math.max(8,first.rect.height()/2)))break;
      if(gap<-Math.max(4,next.rect.height()/2)||!Dialogue.sameColumn(first.rect.left,first.rect.right,next.rect.left,next.rect.right))continue;
      if(first.balloonId>0&&next.balloonId>0&&first.balloonId!=next.balloonId)continue;
      if(!next.source.matches("^[A-Za-z].*"))continue;
@@ -310,7 +310,7 @@ public class MainActivity extends Activity {
   int al=Math.max(1,a.source.length()),bl=Math.max(1,b.source.length());
   a.confidence=(a.confidence*al+b.confidence*bl)/(al+bl);
   a.rect.union(b.rect);a.lines.addAll(b.lines);if(Math.abs(b.angle)>Math.abs(a.angle))a.angle=b.angle;
-  if(a.source.endsWith("-")&&"en".equals(code)&&b.source.matches("^[A-Za-z].*"))a.source=a.source.substring(0,a.source.length()-1)+b.source;
+  if("en".equals(code))a.source=Dialogue.join(a.source,b.source);
   else a.source+=(a.source.isEmpty()?"":" ")+b.source;
  }
  void report(Page p){

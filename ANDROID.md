@@ -16,3 +16,5 @@
 - RC6: tek sayfa kenarına değen küçük balonlar kabul edilebilir, OCR satırları balona ve sütuna göre gruplanır, sayfa dışına taşan OCR kutuları kırpılır. Balon içindeki koyu bileşenlerin açık çevresinin aynı balona ait olması ve OCR çekirdeğinin en az %90 koyu piksel kapsaması aranır. Manuel işaretlenmiş 13 bölgeden 11'i yerel Java maske deneyinde kabul edildi; bu OCR veya dizgi başarısı değildir. Gerçek Android sonucu beklenir. Kullanıcı manga görseli depoya yüklenmedi.
 
 - RC7: sınırlı İngilizce OCR normalizasyonu, kısa ünlem sözlüğü, parçalı tireli sözcükleri geometriyle birleştirme, eğimli kırpımda döndürerek OCR, uzun dizgide tüm yazı boyutlarını deneme ve sıkı satır aralığı. Çeviri ML Kit temelli; doğal Türkçe garantisi yok. Güvenli harf maskesi kuralları korunur. Eğimli küçük yazı yalnız piksel kontrolü geçerse uygulanır.
+
+- RC7 performans: her boyut/genişlik için metin bir kez küçük bir tamponda çizilir, konumlar bu tamponla kontrol edilir; eski tam bölge tamponu her konum için yeniden çizilmez. Yeni boyut döngüsü 8 piksele kadar ulaşır. 12 yerel saf Java Dialogue doğrulaması geçti; Android derlemesi, OCR ve cihaz dizgisi doğrulanmadı.
