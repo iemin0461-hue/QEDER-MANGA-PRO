@@ -72,7 +72,7 @@ public class MainActivity extends Activity {
  void controls(){
   Page p=current();boolean ready=p!=null&&p.output!=null&&p.output.isFile();
   pick.setEnabled(!busy);run.setEnabled(!busy&&!pages.isEmpty());stop.setEnabled(busy&&translating);
-  save.setEnabled(!busy&&ready);toggle.setEnabled(!busy&&translated!=null);edit.setEnabled(!busy&&ready&&original!=null&&!p.regions.isEmpty());
+  save.setEnabled(!busy&&ready);toggle.setEnabled(!busy&&translated!=null);edit.setEnabled(!busy&&p!=null&&original!=null&&!p.regions.isEmpty());
   language.setEnabled(!busy);pageSpinner.setEnabled(!busy&&!pages.isEmpty());
   boolean any=false;for(Page x:pages)if(x.output!=null&&x.output.isFile()){any=true;break;}batchSave.setEnabled(!busy&&any);
  }
@@ -176,7 +176,7 @@ public class MainActivity extends Activity {
       if(applied==0){
        // Keep previous successful output when a retry produces nothing.
        p.state="0/"+found.size()+" dizildi • kontrol gerekli";
-       if(p.output==null)p.regions=found;failed++;
+       if(p.output==null)p.regions=found;else p.state+=" • önceki PNG korundu";failed++;
       }else{
        File file=store(out);if(p.output!=null)p.output.delete();p.output=file;p.regions=found;
        p.state=applied+"/"+found.size()+" dizildi";done++;
@@ -186,7 +186,7 @@ public class MainActivity extends Activity {
      finally{if(src!=null)src.recycle();if(out!=null)out.recycle();}
      runOnUiThread(()->{if(!isDestroyed()){active=n;refreshPages();report(batch.get(n));}});
     }
-   }catch(Exception e){final String msg=cancelled.get()?"İptal edildi; tamamlanan sayfalar korundu.":"İşlem durdu: "+e.getMessage();runOnUiThread(()->{if(!isDestroyed()){finish(msg);refreshPages();}});return;}
+   }catch(Exception e){final String msg=cancelled.get()?"İptal edildi; tamamlanan sayfalar korundu.":"İşlem durdu: "+e.getMessage();runOnUiThread(()->{if(!isDestroyed()){finish(msg);refreshPages();if(!pages.isEmpty())preview(active);}});return;}
    finally{if(ocr!=null)ocr.close();if(translator!=null)translator.close();}
    final String msg="Bitti • "+done+" çıktı / "+failed+" kontrol • "+((System.nanoTime()-start)/1_000_000_000)+" sn";
    runOnUiThread(()->{if(!isDestroyed()){progress.setProgress(100);finish(msg);refreshPages();preview(active);}});

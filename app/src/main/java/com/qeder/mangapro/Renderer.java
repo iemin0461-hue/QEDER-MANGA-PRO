@@ -18,6 +18,8 @@ final class Renderer {
    for(Rect x:other)if(Rect.intersects(r,x)){overlap=true;break;}
    if(overlap)continue;
    int w=r.width(),h=r.height();int[] pixels=new int[w*h];source.getPixels(pixels,0,w,r.left,r.top,w,h);
+   int[] current=new int[w*h];result.getPixels(current,0,w,r.left,r.top,w,h);
+   if(!Arrays.equals(current,pixels))continue; // Never overwrite a prior translated region.
    boolean[] mask=new boolean[w*h];
    for(Rect line:lines){
     Rect m=new Rect(line);m.inset(-2,-2);
@@ -27,10 +29,10 @@ final class Renderer {
    int light=0,ink=0,background=0;boolean unsafe=false;
    for(int y=0;y<h&&!unsafe;y++)for(int x=0;x<w;x++){
     int k=y*w+x,p=pixels[k];int red=Color.red(p),green=Color.green(p),blue=Color.blue(p);
-    boolean neutral=Color.alpha(p)==255&&Math.max(red,Math.max(green,blue))-Math.min(red,Math.min(green,blue))<=22;
+    boolean neutral=Quality.neutral(p);
     if(!neutral){unsafe=true;break;}
     int gray=(red+green+blue)/3;
-    if(gray>=225){light++;background+=gray;continue;}
+    if(Quality.lightBackground(p)){light++;background+=gray;continue;}
     // Dark pixels outside OCR line masks or at the perimeter may be drawing.
     if(!mask[k]||x==0||y==0||x==w-1||y==h-1){unsafe=true;break;}
     ink++;

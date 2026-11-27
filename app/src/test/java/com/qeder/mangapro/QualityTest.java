@@ -13,4 +13,6 @@ public class QualityTest {
  @Test public void moderateConfidenceAccepted(){assertTrue(Quality.acceptable(.60f,8,"Hello","Merhaba"));}
  @Test public void uncertainConfidenceRejected(){assertFalse(Quality.acceptable(.49f,0,"Hello","Merhaba"));}
  @Test public void rotationStillRejected(){assertFalse(Quality.acceptable(.95f,13,"Hello","Merhaba"));}
+ @Test public void acceptsLightGrayBalloon(){assertTrue(Quality.lightBackground(0xffe6e6e6));assertFalse(Quality.lightBackground(0xffc0c0c0));}
+ @Test public void rejectsColoredAndTransparentBackground(){assertFalse(Quality.lightBackground(0xffffe0ff));assertFalse(Quality.lightBackground(0x00ffffff));}
 }
