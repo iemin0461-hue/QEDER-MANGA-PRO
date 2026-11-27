@@ -35,7 +35,7 @@ final class BalloonMap {
    Rect b=new Rect(minX*step,minY*step,Math.min(src.getWidth(),(maxX+1)*step),Math.min(src.getHeight(),(maxY+1)*step));
    boxes.add(b);
    long area=(long)(maxX-minX+1)*(maxY-minY+1);
-   valid.add(!edge&&tail>=40&&area<=n/7&&tail>=area*.32&&b.width()>=18&&b.height()>=18);
+   valid.add(BalloonRules.acceptComponent(edge,tail,area,n,b.width(),b.height()));
   }
  }
  int at(int x,int y){if(x<0||y<0||x/step>=width||y/step>=height)return -1;return labels[(y/step)*width+x/step];}
@@ -47,7 +47,7 @@ final class BalloonMap {
    if(good(id))votes.put(id,votes.getOrDefault(id,0)+1);
   }
   int best=0,count=0;for(Map.Entry<Integer,Integer> e:votes.entrySet())if(e.getValue()>count){best=e.getKey();count=e.getValue();}
-  if(best==0||count<Math.max(4,total*.65))return 0;
+  if(best==0||!BalloonRules.agrees(count,total))return 0;
   Rect b=boxes.get(best);
   if(r.left<b.left-step||r.top<b.top-step||r.right>b.right+step||r.bottom>b.bottom+step)return 0;
   return best;

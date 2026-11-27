@@ -65,7 +65,7 @@ final class Renderer {
     for(int ox:new int[]{0,-w/10,w/10})for(int oy:new int[]{0,-h/10,h/10,-h/5,h/5}){
      int l=cx+ox-usable/2-2,t=cy+oy-fit.getHeight()/2-2,r=l+usable+4,b=t+fit.getHeight()+4;
      if(l<1||t<1||r>=w||b>=h)continue;
-     if(bad[b*stride+r]-bad[t*stride+r]-bad[b*stride+l]+bad[t*stride+l]!=0)continue;
+     if(BalloonRules.unsafeCount(bad,stride,l,t,r,b)!=0)continue;
      Rect target=new Rect(area.left+l,area.top+t,area.left+r,area.top+b);boolean overlaps=false;
      for(Rect x:other)if(Rect.intersects(target,x)){overlaps=true;break;}
      if(overlaps)continue;
