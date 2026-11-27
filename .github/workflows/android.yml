@@ -34,14 +34,36 @@ jobs:
           printf 'sdk.dir=%s\n' "$SDK" > local.properties
       - name: Regression tests and APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
-      - name: Verify signature
+      - name: Verify and stage installable APK
+        shell: bash
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk QEDER_Manga_Pro_Android_RC7.apk
-      - uses: actions/upload-artifact@v4
+          set -euo pipefail
+          APK="$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$APK" "$GITHUB_WORKSPACE/dist/QEDER_Manga_Pro_Android_RC7.apk"
+          test -s "$GITHUB_WORKSPACE/dist/QEDER_Manga_Pro_Android_RC7.apk"
+          ls -lh "$GITHUB_WORKSPACE/dist/"
+          sha256sum "$GITHUB_WORKSPACE/dist/QEDER_Manga_Pro_Android_RC7.apk"
+      - name: Upload RC7 APK (required)
+        id: apk_upload
+        uses: actions/upload-artifact@v4
         with:
           name: QEDER-Manga-Pro-Android-RC7
-          path: QEDER_Manga_Pro_Android_RC7.apk
+          path: ${{ github.workspace }}/dist/QEDER_Manga_Pro_Android_RC7.apk
+          if-no-files-found: error
+          compression-level: 0
+      - name: Confirm APK artifact
+        shell: bash
+        env:
+          APK_ARTIFACT_ID: ${{ steps.apk_upload.outputs.artifact-id }}
+          APK_ARTIFACT_URL: ${{ steps.apk_upload.outputs.artifact-url }}
+        run: |
+          set -euo pipefail
+          test -n "$APK_ARTIFACT_ID"
+          test -n "$APK_ARTIFACT_URL"
+          printf '## Android APK\n\n[Download RC7 APK ZIP](%s)\n' "$APK_ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
