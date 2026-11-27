@@ -338,17 +338,20 @@ public class MainActivity extends Activity {
      corners=unmap(corners,inverse,crop);Rect lineBox=polygonBounds(corners);
      Rect check=new Rect(lineBox);if(!check.intersect(crop)||!Rect.intersects(r.rect,lineBox))continue;
      newLines.add(check);union.union(check);total+=line.getConfidence();count++;
-     for(Text.Element e:line.getElements()){int[] poly=polygon(e.getCornerPoints(),e.getBoundingBox());if(poly!=null)newPolys.add(unmap(poly,inverse,crop));}
+     int before=newPolys.size();for(Text.Element e:line.getElements()){int[] poly=polygon(e.getCornerPoints(),e.getBoundingBox());if(poly!=null)newPolys.add(unmap(poly,inverse,crop));}if(newPolys.size()==before)newPolys.add(corners);
     }
     String txt=retry.getText().replace('\n',' ').trim();float conf=count==0?0:total/count;
     boolean similar=txt.equalsIgnoreCase(r.source.trim());
-    boolean lengthOk=txt.length()>=r.source.length()*.80&&txt.length()<=r.source.length()*1.35;
+    boolean lengthOk=txt.length()>=r.source.length()*.90&&txt.length()<=r.source.length()*1.25;
     boolean geometryOk=!union.isEmpty()&&!newPolys.isEmpty()&&crop.contains(union);
+    for(int[] poly:newPolys)if(!crop.contains(polygonBounds(poly)))geometryOk=false;
+    for(Rect oldLine:r.lines){boolean seen=false;for(Rect newLine:newLines)if(Rect.intersects(oldLine,newLine)){seen=true;break;}if(!seen)geometryOk=false;}
+    for(Region neighbor:found)if(neighbor!=r){for(int[] poly:newPolys){Rect pbox=polygonBounds(poly);for(int[] np:neighbor.polygons){Rect nb=polygonBounds(np),overlap=new Rect(pbox);if(overlap.intersect(nb)&&(long)overlap.width()*overlap.height()>(long)pbox.width()*pbox.height()/3)geometryOk=false;}}}
     int observed=0;for(Text.TextBlock block:retry.getTextBlocks())observed+=block.getLines().size();
     if(geometryOk&&count==observed&&lengthOk&&(conf>r.confidence&&conf>=.50f||similar&&conf>=r.confidence-.08f)){
-     r.source=txt;r.confidence=Math.max(conf,similar?r.confidence:0);r.rect=union;r.lines=newLines;r.polygons=newPolys;
+     r.source=txt;r.confidence=Math.max(conf,similar?r.confidence:0);r.rect.union(union);r.lines=newLines;r.polygons=newPolys;
      // Retain the original angle for residual OCR verification on page pixels.
-     r.balloonId=map.identify(union);
+     r.balloonId=map.identify(r.rect);
     }
    }catch(ExecutionException|TimeoutException ignored){}
    finally{if(upright!=null)upright.recycle();if(raw!=src)raw.recycle();}
