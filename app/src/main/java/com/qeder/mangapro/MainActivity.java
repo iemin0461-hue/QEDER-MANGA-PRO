@@ -1,13 +1,14 @@
 package com.qeder.mangapro;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.os.Bundle;
-import android.content.Intent;
+import android.content.*;
 import android.net.Uri;
 import android.graphics.*;
+import android.provider.DocumentsContract;
 import android.view.*;
 import android.widget.*;
-import android.text.InputType;
 import com.google.android.gms.tasks.Tasks;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.*;
@@ -25,143 +26,250 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class MainActivity extends Activity {
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private final AtomicBoolean cancelled=new AtomicBoolean();
- private volatile boolean busy=false, translating=false;
- private Bitmap original, translated;
+ private volatile boolean busy=false,translating=false;
+ private final List<Page> pages=new ArrayList<>();
+ private int active=0;
+ private Bitmap original,translated;
  private ImageView image;private TextView status,log;private ProgressBar progress;
- private Spinner language;private Button pick,run,save,toggle,stop,edit;
- private boolean showOriginal=false;
- private final List<Region> regions=new ArrayList<>();
+ private Spinner language,pageSpinner;private Button pick,run,save,toggle,stop,edit,batchSave;
+ private boolean showOriginal=false,updatingSpinner=false;
  private final String[] codes={"en","ja","ko","zh"};
  static final class Region {
-  Rect rect;String source,target;float confidence,angle;boolean applied;
-  Region(Rect r,String s,String t,float c,float a){rect=r;source=s;target=t;confidence=c;angle=a;}
+  Rect rect;List<Rect> lines=new ArrayList<>();String source="",target="",reason="";float confidence,angle;boolean applied;
+  Region(Rect r){rect=new Rect(r);}
+ }
+ static final class Page {
+  final Uri uri;File output;String state="Bekliyor";List<Region> regions=new ArrayList<>();
+  Page(Uri u){uri=u;}
  }
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
-  LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(10),dp(12),dp(10));root.setBackgroundColor(0xff111827);
-  TextView title=new TextView(this);title.setText("QEDER  /  MANGA PRO");title.setTextSize(23);title.setTextColor(0xffe0e7ff);root.addView(title);
-  status=new TextView(this);status.setTextColor(0xffd1d5db);status.setText("Android RC1 • Görsel seçin");root.addView(status);
-  language=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"İngilizce → Türkçe","Japonca → Türkçe","Korece → Türkçe","Çince → Türkçe"});language.setAdapter(adapter);root.addView(language);
+  LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setBackgroundColor(0xff111827);
+  TextView title=new TextView(this);title.setText("QEDER / MANGA PRO • RC2");title.setTextSize(21);title.setTextColor(0xffe0e7ff);root.addView(title);
+  status=new TextView(this);status.setTextColor(0xffd1d5db);status.setText("Bir veya daha fazla görsel seçin");root.addView(status);
+  language=new Spinner(this);language.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"İngilizce → Türkçe","Japonca → Türkçe","Korece → Türkçe","Çince → Türkçe"}));root.addView(language);
+  pageSpinner=new Spinner(this);root.addView(pageSpinner);
+  pageSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+   public void onNothingSelected(android.widget.AdapterView<?> p){}
+   public void onItemSelected(android.widget.AdapterView<?> p,View v,int position,long id){if(!updatingSpinner&&!busy&&position!=active&&position<pages.size())preview(position);}
+  });
   LinearLayout actions=new LinearLayout(this);root.addView(actions);
-  pick=button(actions,"Görsel seç",v->open());run=button(actions,"Çevir",v->start());stop=button(actions,"İptal",v->{cancelled.set(true);status.setText("İptal isteniyor…");});
+  pick=button(actions,"Görseller",v->open());run=button(actions,"Tümünü çevir",v->start());stop=button(actions,"İptal",v->{cancelled.set(true);status.setText("İptal isteniyor…");});
   LinearLayout actions2=new LinearLayout(this);root.addView(actions2);
   toggle=button(actions2,"Önce / sonra",v->{showOriginal=!showOriginal;refreshImage();});
-  edit=button(actions2,"Metin düzenle",v->editRegion());
-  save=button(actions2,"PNG kaydet",v->export());
+  edit=button(actions2,"Metin düzenle",v->editRegion());save=button(actions2,"PNG kaydet",v->export());
+  LinearLayout actions3=new LinearLayout(this);root.addView(actions3);batchSave=button(actions3,"Tüm PNG dosyalarını kaydet",v->exportAll());
   progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);root.addView(progress);
   image=new ImageView(this);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setBackgroundColor(0xff080b11);
   root.addView(image,new LinearLayout.LayoutParams(-1,0,1));
   log=new TextView(this);log.setTextColor(0xffa5b4fc);log.setTextSize(12);
-  ScrollView scroll=new ScrollView(this);scroll.addView(log);root.addView(scroll,new LinearLayout.LayoutParams(-1,dp(100)));
+  ScrollView scroll=new ScrollView(this);scroll.addView(log);root.addView(scroll,new LinearLayout.LayoutParams(-1,dp(110)));
   setContentView(root);controls();
  }
  int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
- Button button(LinearLayout row,String label,View.OnClickListener listener){
-  Button b=new Button(this);b.setText(label);b.setTextSize(12);b.setOnClickListener(listener);row.addView(b,new LinearLayout.LayoutParams(0,-2,1));return b;
+ Button button(LinearLayout row,String label,View.OnClickListener listener){Button b=new Button(this);b.setText(label);b.setTextSize(12);b.setOnClickListener(listener);row.addView(b,new LinearLayout.LayoutParams(0,-2,1));return b;}
+ Page current(){return pages.isEmpty()?null:pages.get(active);}
+ void controls(){
+  Page p=current();boolean ready=p!=null&&p.output!=null&&p.output.isFile();
+  pick.setEnabled(!busy);run.setEnabled(!busy&&!pages.isEmpty());stop.setEnabled(busy&&translating);
+  save.setEnabled(!busy&&ready);toggle.setEnabled(!busy&&translated!=null);edit.setEnabled(!busy&&ready&&original!=null&&!p.regions.isEmpty());
+  language.setEnabled(!busy);pageSpinner.setEnabled(!busy&&!pages.isEmpty());
+  boolean any=false;for(Page x:pages)if(x.output!=null&&x.output.isFile()){any=true;break;}batchSave.setEnabled(!busy&&any);
  }
- void controls(){pick.setEnabled(!busy);run.setEnabled(!busy&&original!=null);stop.setEnabled(busy&&translating);save.setEnabled(!busy&&translated!=null);toggle.setEnabled(!busy&&translated!=null);edit.setEnabled(!busy&&!regions.isEmpty());language.setEnabled(!busy);}
  void refreshImage(){image.setImageBitmap(showOriginal||translated==null?original:translated);}
- void open(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,101);}
- void export(){Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("image/png");i.putExtra(Intent.EXTRA_TITLE,"QEDER_Turkce.png");startActivityForResult(i,102);}
+ void clearPreview(){image.setImageDrawable(null);original=null;translated=null;}
+ void refreshPages(){
+  updatingSpinner=true;
+  List<String> labels=new ArrayList<>();for(int i=0;i<pages.size();i++)labels.add("Sayfa "+(i+1)+"/"+pages.size()+" • "+pages.get(i).state);
+  pageSpinner.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,labels));
+  if(!pages.isEmpty())pageSpinner.setSelection(active,false);updatingSpinner=false;
+ }
+ void open(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(i,101);}
+ void export(){Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("image/png");i.putExtra(Intent.EXTRA_TITLE,String.format(Locale.ROOT,"QEDER_%04d.png",active+1));startActivityForResult(i,102);}
+ void exportAll(){startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),103);}
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
-  if(result!=RESULT_OK||data==null||data.getData()==null||busy)return;
+  if(result!=RESULT_OK||data==null||busy)return;
   Uri uri=data.getData();
   if(request==101){
-   busy=true;controls();status.setText("Görsel yükleniyor…");
+   LinkedHashSet<Uri> selected=new LinkedHashSet<>();
+   if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++){Uri u=data.getClipData().getItemAt(i).getUri();if(u!=null)selected.add(u);}
+   if(uri!=null)selected.add(uri);if(selected.isEmpty())return;
+   clearPreview();
+   for(Page p:pages)if(p.output!=null)p.output.delete();
+   pages.clear();for(Uri u:selected)pages.add(new Page(u));active=0;refreshPages();preview(0);
+  }else if(request==102&&uri!=null&&current()!=null&&current().output!=null){
+   File source=current().output;busy=true;controls();
+   worker.execute(()->{try{copyTo(source,uri);runOnUiThread(()->finish("PNG kaydedildi. Orijinal değişmedi."));}catch(Exception ex){runOnUiThread(()->finish("Kaydetme hatası: "+ex.getMessage()));}});
+  }else if(request==103&&uri!=null){
+   List<Page> batch=new ArrayList<>(pages);busy=true;controls();
    worker.execute(()->{
+    int count=0,failed=0;
     try{
-     Bitmap b=ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(),uri),(decoder,info,src)->{
-      long px=(long)info.getSize().getWidth()*info.getSize().getHeight();
-      long limit=Math.min(12_000_000L,Runtime.getRuntime().maxMemory()/20);
-      if(px>limit)throw new IllegalArgumentException("Görsel cihazın güvenli bellek sınırını aşıyor; küçültülmedi.");
-      decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-     });
-     runOnUiThread(()->{if(isDestroyed())return;original=b;translated=null;regions.clear();showOriginal=true;refreshImage();log.setText("");finish("Görsel hazır: "+b.getWidth()+" × "+b.getHeight());});
-    }catch(Exception e){runOnUiThread(()->finish("Görsel açılamadı: "+e.getMessage()));}
+     Uri parent=DocumentsContract.buildDocumentUriUsingTree(uri,DocumentsContract.getTreeDocumentId(uri));
+     for(int i=0;i<batch.size();i++){
+      Page p=batch.get(i);if(p.output==null||!p.output.isFile())continue;
+      Uri dest=null;
+      try{dest=DocumentsContract.createDocument(getContentResolver(),parent,"image/png",String.format(Locale.ROOT,"QEDER_%04d.png",i+1));if(dest==null)throw new IOException("Dosya oluşturulamadı");copyTo(p.output,dest);count++;}
+      catch(Exception e){failed++;if(dest!=null)try{DocumentsContract.deleteDocument(getContentResolver(),dest);}catch(Exception ignored){}}
+     }
+    }catch(Exception e){failed++;}
+    final String message="Toplu kayıt: "+count+" PNG, "+failed+" hata";
+    runOnUiThread(()->finish(message));
    });
-  }else if(request==102){
-   busy=true;controls();Bitmap snapshot=translated;
-   worker.execute(()->{try(OutputStream out=getContentResolver().openOutputStream(uri)){
-    if(out==null||!snapshot.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("PNG yazılamadı");
-    runOnUiThread(()->finish("PNG kaydedildi. Orijinal dosya değişmedi."));
-   }catch(Exception e){runOnUiThread(()->finish("Kaydetme hatası: "+e.getMessage()));}});
   }
+ }
+ void copyTo(File source,Uri dest)throws IOException{
+  try(InputStream in=new FileInputStream(source);OutputStream out=getContentResolver().openOutputStream(dest)){
+   if(out==null)throw new IOException("Dosya açılamadı");byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
+  }
+ }
+ Bitmap decode(Uri uri)throws IOException{
+  return ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(),uri),(decoder,info,src)->{
+   long px=(long)info.getSize().getWidth()*info.getSize().getHeight();long limit=Math.min(12_000_000L,Runtime.getRuntime().maxMemory()/20);
+   if(px>limit)throw new IllegalArgumentException("Görsel bellek sınırını aşıyor; küçültülmedi.");decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+  });
+ }
+ void preview(int index){
+  if(index<0||index>=pages.size()||isDestroyed())return;
+  active=index;Page p=pages.get(index);clearPreview();busy=true;controls();status.setText("Sayfa "+(index+1)+" açılıyor…");
+  worker.execute(()->{
+   try{
+    Bitmap src=decode(p.uri);Bitmap out=p.output==null?null:BitmapFactory.decodeFile(p.output.getAbsolutePath());
+    if(p.output!=null&&out==null)throw new IOException("Geçici çıktı okunamadı");
+    runOnUiThread(()->{if(isDestroyed())return;original=src;translated=out;showOriginal=out==null;refreshImage();report(p);finish("Sayfa "+(index+1)+"/"+pages.size()+" • "+p.state);});
+   }catch(Exception e){runOnUiThread(()->{log.setText("Önizleme açılamadı: "+e.getMessage());finish("Sayfa açılamadı");});}
+  });
  }
  TextRecognizer recognizer(String code){
-  switch(code){
-   case "ja":return TextRecognition.getClient(new JapaneseTextRecognizerOptions.Builder().build());
-   case "ko":return TextRecognition.getClient(new KoreanTextRecognizerOptions.Builder().build());
-   case "zh":return TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());
-   default:return TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
-  }
+  switch(code){case "ja":return TextRecognition.getClient(new JapaneseTextRecognizerOptions.Builder().build());case "ko":return TextRecognition.getClient(new KoreanTextRecognizerOptions.Builder().build());case "zh":return TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());default:return TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);}
  }
- void checkCancel() throws InterruptedException {if(cancelled.get()||Thread.currentThread().isInterrupted())throw new InterruptedException("İptal edildi");}
+ void checkCancel()throws InterruptedException{if(cancelled.get()||Thread.currentThread().isInterrupted())throw new InterruptedException("İptal");}
  void finish(String message){if(isDestroyed())return;busy=false;translating=false;status.setText(message);controls();}
  void stage(String message,int percent){runOnUiThread(()->{if(!isDestroyed()){status.setText(message);progress.setProgress(percent);}});}
  void start(){
-  if(busy||original==null)return;
-  String code=codes[language.getSelectedItemPosition()];Bitmap input=original;
-  busy=true;translating=true;cancelled.set(false);controls();progress.setProgress(0);
+  if(busy||pages.isEmpty())return;
+  String code=codes[language.getSelectedItemPosition()];List<Page> batch=new ArrayList<>(pages);
+  clearPreview();busy=true;translating=true;cancelled.set(false);controls();progress.setProgress(0);
   worker.execute(()->{
-   TextRecognizer ocr=null;Translator translator=null;
-   long start=System.nanoTime();
+   TextRecognizer ocr=null;Translator translator=null;long start=System.nanoTime();int done=0,failed=0;
    try{
-    stage("OCR çalışıyor…",5);ocr=recognizer(code);
-    Text detected=Tasks.await(ocr.process(InputImage.fromBitmap(input,0)),120,TimeUnit.SECONDS);
-    checkCancel();
-    if(detected.getTextBlocks().isEmpty())throw new IllegalStateException("Metin bulunamadı; orijinal korundu.");
-    stage("Dil modeli hazırlanıyor (ilk indirmede Wi-Fi veya mobil veri kullanılabilir)…",20);
-    translator=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(code).setTargetLanguage(TranslateLanguage.TURKISH).build());
-    Tasks.await(translator.downloadModelIfNeeded(new DownloadConditions.Builder().build()),300,TimeUnit.SECONDS);
-    checkCancel();
-    List<Region> found=new ArrayList<>();
-    List<Text.TextBlock> blocks=detected.getTextBlocks();int i=0;
-    for(Text.TextBlock block:blocks){
-     checkCancel();Rect r=block.getBoundingBox();i++;
-     if(r==null||block.getText().trim().isEmpty())continue;
-     float conf=1,angle=0;
-     for(Text.Line line:block.getLines()){conf=Math.min(conf,line.getConfidence());angle=Math.max(angle,Math.abs(line.getAngle()));}
-     if(block.getLines().isEmpty())conf=0;
-     String source=block.getText().replace('\n',' ').trim();
-     String target="";
-     if(conf>=.75f&&angle<=8){try{target=Tasks.await(translator.translate(source),45,TimeUnit.SECONDS);}catch(ExecutionException ex){target="";}}
-     found.add(new Region(new Rect(r),source,target,conf,angle));
-     stage("Çeviri "+i+"/"+blocks.size(),20+65*i/blocks.size());
+    stage("Dil modeli hazırlanıyor • Wi-Fi veya mobil veri",0);
+    ocr=recognizer(code);translator=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(code).setTargetLanguage(TranslateLanguage.TURKISH).build());
+    Tasks.await(translator.downloadModelIfNeeded(new DownloadConditions.Builder().build()),300,TimeUnit.SECONDS);checkCancel();
+    for(int index=0;index<batch.size();index++){
+     checkCancel();Page p=batch.get(index);final int n=index;Bitmap src=null,out=null;
+     try{
+      stage("Sayfa "+(index+1)+"/"+batch.size()+" • OCR",100*index/batch.size());
+      src=decode(p.uri);
+      List<Region> found=detect(ocr,src,code);checkCancel();
+      for(int j=0;j<found.size();j++){
+       checkCancel();Region r=found.get(j);
+       if(r.confidence>=.50f&&r.angle<=12){
+        try{r.target=Tasks.await(translator.translate(r.source),45,TimeUnit.SECONDS);}
+        catch(ExecutionException|TimeoutException ex){r.reason="Çeviri alınamadı";}
+       }else r.reason="OCR güveni düşük veya eğimli";
+       stage("Sayfa "+(index+1)+"/"+batch.size()+" • Metin "+(j+1)+"/"+found.size(),(100*index+100*(j+1)/Math.max(1,found.size()))/batch.size());
+      }
+      checkCancel();out=render(src,found);checkCancel();
+      int applied=0;for(Region r:found)if(r.applied)applied++;
+      if(applied==0){
+       // Keep previous successful output when a retry produces nothing.
+       p.state="0/"+found.size()+" dizildi • kontrol gerekli";
+       if(p.output==null)p.regions=found;failed++;
+      }else{
+       File file=store(out);if(p.output!=null)p.output.delete();p.output=file;p.regions=found;
+       p.state=applied+"/"+found.size()+" dizildi";done++;
+      }
+     }catch(InterruptedException|CancellationException e){throw e;}
+     catch(Exception ex){p.state="Hata: "+String.valueOf(ex.getMessage());failed++;}
+     finally{if(src!=null)src.recycle();if(out!=null)out.recycle();}
+     runOnUiThread(()->{if(!isDestroyed()){active=n;refreshPages();report(batch.get(n));}});
     }
-    checkCancel();Bitmap out=render(input,found);
-    checkCancel();long sec=(System.nanoTime()-start)/1_000_000_000;
-    runOnUiThread(()->{if(isDestroyed())return;regions.clear();regions.addAll(found);translated=out;showOriginal=false;refreshImage();report();progress.setProgress(100);finish("İşlem bitti • "+sec+" sn");});
-   }catch(Exception e){runOnUiThread(()->finish(cancelled.get()?"İptal edildi; önceki sonuç korundu.":"İşlem durdu: "+e.getMessage()));}
+   }catch(Exception e){final String msg=cancelled.get()?"İptal edildi; tamamlanan sayfalar korundu.":"İşlem durdu: "+e.getMessage();runOnUiThread(()->{if(!isDestroyed()){finish(msg);refreshPages();}});return;}
    finally{if(ocr!=null)ocr.close();if(translator!=null)translator.close();}
+   final String msg="Bitti • "+done+" çıktı / "+failed+" kontrol • "+((System.nanoTime()-start)/1_000_000_000)+" sn";
+   runOnUiThread(()->{if(!isDestroyed()){progress.setProgress(100);finish(msg);refreshPages();preview(active);}});
   });
  }
- Bitmap render(Bitmap input,List<Region> found){
-  Bitmap out=input.copy(Bitmap.Config.ARGB_8888,true);
-  if(out==null)throw new IllegalStateException("Yetersiz bellek");
+ List<Region> detect(TextRecognizer ocr,Bitmap src,String code)throws Exception{
+  Text detected=Tasks.await(ocr.process(InputImage.fromBitmap(src,0)),120,TimeUnit.SECONDS);
+  List<Region> found=new ArrayList<>();
+  for(Text.TextBlock block:detected.getTextBlocks()){
+   Region current=null;int count=0;float sum=0;Rect previous=null;
+   for(Text.Line line:block.getLines()){
+    Rect box=line.getBoundingBox();if(box==null||box.isEmpty()||line.getText().trim().isEmpty())continue;
+    if(current==null||!near(previous,box)){
+     if(current!=null){current.confidence=sum/Math.max(1,count);found.add(current);}
+     current=new Region(box);count=0;sum=0;
+    }
+    current.rect.union(box);current.lines.add(new Rect(box));String word=line.getText().trim();
+    if(current.source.endsWith("-")&&"en".equals(code)&&word.matches("^[A-Za-z].*"))current.source=current.source.substring(0,current.source.length()-1)+word;
+    else current.source+=(current.source.isEmpty()?"":" ")+word;
+    sum+=line.getConfidence();count++;current.angle=Math.max(current.angle,Math.abs(line.getAngle()));previous=box;
+   }
+   if(current!=null){current.confidence=sum/Math.max(1,count);found.add(current);}
+  }
+  // Retry uncertain OCR with a crop; retain original coordinates for erasing.
+  int retries=0;
   for(Region r:found){
-   if(translating&&cancelled.get())throw new CancellationException();
-   List<Rect> others=new ArrayList<>();
-   for(Region other:found)if(other!=r)others.add(other.rect);
-   r.applied=Quality.acceptable(r.confidence,r.angle,r.source,r.target)&&Renderer.apply(input,out,r.rect,r.target,others);
-  }return out;
+   checkCancel();if(r.confidence>=.65f||retries>=24||r.rect.width()<8||r.rect.height()<8||r.angle>12)continue;
+   Rect crop=new Rect(r.rect);crop.inset(-3,-3);if(!crop.intersect(0,0,src.getWidth(),src.getHeight()))continue;
+   if((long)crop.width()*crop.height()>250000)continue;
+   retries++;Bitmap raw=Bitmap.createBitmap(src,crop.left,crop.top,crop.width(),crop.height());Bitmap scaled=null;
+   try{
+    scaled=Bitmap.createScaledBitmap(raw,crop.width()*2,crop.height()*2,true);
+    Text retry=Tasks.await(ocr.process(InputImage.fromBitmap(scaled,0)),30,TimeUnit.SECONDS);
+    float total=0;int lines=0;for(Text.TextBlock b:retry.getTextBlocks())for(Text.Line l:b.getLines()){total+=l.getConfidence();lines++;}
+    String text=retry.getText().replace('\n',' ').trim();float confidence=lines==0?0:total/lines;
+    if(!text.isEmpty()&&confidence>r.confidence&&confidence>=.50f){r.source=text;r.confidence=confidence;}
+   }catch(ExecutionException|TimeoutException ignored){}
+   finally{if(scaled!=null&&scaled!=raw&&scaled!=src)scaled.recycle();if(raw!=src)raw.recycle();}
+  }
+  return found;
  }
- void report(){StringBuilder s=new StringBuilder();int done=0;
-  for(Region r:regions){if(r.applied)done++;s.append(r.applied?"✓ ":"! Korundu: ").append(r.source).append(" → ").append(r.target).append('\n');}
-  log.setText("Dizildi: "+done+"/"+regions.size()+" | Korunan alanları elle inceleyin.\n"+s);
+ static boolean near(Rect a,Rect b){
+  int h=Math.max(a.height(),b.height());int gap=b.top-a.bottom;
+  int overlap=Math.min(a.right,b.right)-Math.max(a.left,b.left);
+  return gap>=-h/2&&gap<=h&&overlap>=Math.min(a.width(),b.width())/4;
+ }
+ Bitmap render(Bitmap src,List<Region> found){
+  Bitmap out=src.copy(Bitmap.Config.ARGB_8888,true);if(out==null)throw new IllegalStateException("Yetersiz bellek");
+  try{
+   for(Region r:found){
+    if(translating&&cancelled.get())throw new CancellationException();
+    List<Rect> other=new ArrayList<>();for(Region x:found)if(x!=r)other.add(x.rect);
+    r.applied=false;
+    if(!Quality.acceptable(r.confidence,r.angle,r.source,r.target)){if(r.reason.isEmpty())r.reason="Çeviri veya güven kontrolü";continue;}
+    r.applied=Renderer.apply(src,out,r.rect,r.lines,r.target,other);
+    r.reason=r.applied?"":"Balon/taşma/çizim güvenliği";
+   }
+   return out;
+  }catch(RuntimeException e){out.recycle();throw e;}
+ }
+ File store(Bitmap bitmap)throws IOException{
+  File f=File.createTempFile("qeder_page_",".png",getCacheDir());boolean ok=false;
+  try{try(OutputStream out=new FileOutputStream(f)){if(!bitmap.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("PNG yazılamadı");}ok=true;return f;}
+  finally{if(!ok)f.delete();}
+ }
+ void report(Page p){
+  StringBuilder s=new StringBuilder(p.state).append('\n');for(Region r:p.regions)s.append(r.applied?"✓ ":"! "+r.reason+" • ").append(String.format(Locale.ROOT,"%.0f%% ",r.confidence*100)).append(r.source).append(" → ").append(r.target).append('\n');log.setText(s);
  }
  void editRegion(){
-  if(busy||regions.isEmpty())return;
-  String[] labels=new String[regions.size()];for(int i=0;i<labels.length;i++)labels[i]=(i+1)+". "+regions.get(i).source;
-  new android.app.AlertDialog.Builder(this).setTitle("Metin bölgesi").setItems(labels,(d,n)->{
-   Region r=regions.get(n);LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+  Page p=current();if(busy||p==null||p.regions.isEmpty()||original==null)return;
+  String[] labels=new String[p.regions.size()];for(int i=0;i<labels.length;i++)labels[i]=p.regions.get(i).source;
+  new AlertDialog.Builder(this).setTitle("Metin bölgesi").setItems(labels,(d,n)->{
+   Region r=p.regions.get(n);LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
    EditText src=new EditText(this);src.setHint("OCR");src.setText(r.source);form.addView(src);
    EditText tr=new EditText(this);tr.setHint("Türkçe");tr.setText(r.target);form.addView(tr);
-   new android.app.AlertDialog.Builder(this).setTitle("OCR ve Türkçe metin").setView(form).setNegativeButton("Vazgeç",null).setPositiveButton("Uygula",(dialog,w)->{
-    r.source=src.getText().toString();r.target=tr.getText().toString();
-    // User-reviewed text still passes geometry/white-area guards.
-    r.confidence=1;busy=true;controls();
-    worker.execute(()->{try{Bitmap out=render(original,regions);runOnUiThread(()->{translated=out;showOriginal=false;refreshImage();report();finish("Düzenleme tamamlandı.");});}catch(Exception ex){runOnUiThread(()->finish("Düzenleme başarısız: "+ex.getMessage()));}});
+   new AlertDialog.Builder(this).setTitle("OCR ve Türkçe").setView(form).setNegativeButton("Vazgeç",null).setPositiveButton("Uygula",(dialog,w)->{
+    r.source=src.getText().toString();r.target=tr.getText().toString();r.confidence=1;r.reason="";busy=true;controls();Bitmap input=original;
+    worker.execute(()->{try{
+     Bitmap out=render(input,p.regions);int applied=0;for(Region x:p.regions)if(x.applied)applied++;
+     if(applied==0){out.recycle();runOnUiThread(()->{report(p);finish("Dizgi güvenlik kontrolünü geçemedi");});return;}
+     File file=store(out);if(p.output!=null)p.output.delete();p.output=file;p.state=applied+"/"+p.regions.size()+" dizildi";
+     runOnUiThread(()->{if(isDestroyed())return;translated=out;showOriginal=false;refreshImage();report(p);refreshPages();finish("Düzenleme tamamlandı");});
+    }catch(Exception ex){runOnUiThread(()->finish("Düzenleme hatası: "+ex.getMessage()));}});
    }).show();
   }).show();
  }
