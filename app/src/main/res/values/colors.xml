@@ -1,10 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#FF121218</color>
-    <color name="card">#FF1E1E2A</color>
-    <color name="accent">#FFE91E63</color>
-    <color name="text">#FFF2F2F7</color>
-    <color name="text_dim">#FFB0B0C2</color>
-    <color name="icon_bg">#FF1A1A24</color>
-    <color name="stop">#FF424250</color>
+    <color name="bg">#FF12121A</color>
+    <color name="accent">#FFFF7AA8</color>
+    <color name="text">#FFEDEDF5</color>
+    <color name="icon_bg">#FF2B1B3D</color>
 </resources>

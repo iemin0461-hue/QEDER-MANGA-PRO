@@ -1,8 +1,8 @@
-name: Canli Altyazi APK
+name: Baloncuk Manga APK
 
 on:
   push:
-    branches: [main]
+    branches: [baloncuk-manga]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: Kodu al
         uses: actions/checkout@v5
@@ -39,33 +39,48 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           printf 'sdk.dir=%s\n' "$SDK" > local.properties
 
-      # Her derlemede aynı imza: güncellemeler eskisinin üstüne kurulur (ayarlar korunur).
-      # Not: GitHub önbelleği 7 gün hiç derleme olmazsa silinir; o zaman bir kez kaldır-kur gerekir.
+      # Her derlemede aynı imza: güncellemeler eskisinin üstüne kurulur (okuma geçmişi korunur).
       - name: Sabit imza anahtarini getir
         uses: actions/cache@v4
         with:
-          path: ~/canli-keystore
-          key: canli-altyazi-keystore-v1
+          path: ~/baloncuk-keystore
+          key: baloncuk-keystore-v1
 
       - name: Imza anahtari yoksa olustur
         shell: bash
         run: |
           set -euo pipefail
-          KS="$HOME/canli-keystore/debug.keystore"
+          KS="$HOME/baloncuk-keystore/debug.keystore"
           if [ ! -f "$KS" ]; then
-            mkdir -p "$HOME/canli-keystore"
+            mkdir -p "$HOME/baloncuk-keystore"
             keytool -genkeypair -keystore "$KS" -storepass android -alias androiddebugkey \
               -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Canli Altyazi, O=Kisisel, C=TR"
+              -dname "CN=Baloncuk, O=Kisisel, C=TR"
             echo "Yeni imza anahtari olusturuldu"
           else
             echo "Onceki imza anahtari kullaniliyor"
           fi
-          keytool -list -keystore "$KS" -storepass android | grep -i "SHA-256" || true
-          echo "CANLI_KEYSTORE=$KS" >> "$GITHUB_ENV"
+          echo "BALONCUK_KEYSTORE=$KS" >> "$GITHUB_ENV"
 
       - name: Testler ve APK
-        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle --no-daemon --console=plain :app:testDebugUnitTest :app:assembleDebug 2>&1 | tee build.log
+
+      # Derleme hatalarını Actions özetine ve uyarı kutularına yaz (telefondan okunabilsin)
+      - name: Hata ozeti
+        if: failure()
+        shell: bash
+        run: |
+          grep -nE "error:|e: |FAILED|What went wrong|BAŞARISIZ|AssertionError|Could not|> " build.log | head -80 > errs.txt || true
+          { echo '## Derleme hataları'; echo '```'; cat errs.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          n=0
+          while IFS= read -r line; do
+            n=$((n+1)); [ $n -gt 45 ] && break
+            safe=$(printf '%s' "$line" | sed 's/%/%25/g')
+            echo "::error::$safe"
+          done < errs.txt
 
       - name: APK dogrula ve hazirla
         shell: bash
@@ -74,32 +89,33 @@ jobs:
           OUT=app/build/outputs/apk/debug
           ls -lh "$OUT"
           mkdir -p dist
-          cp "$OUT/app-arm64-v8a-debug.apk" dist/CanliAltyazi_ARM64.apk
-          cp "$OUT/app-armeabi-v7a-debug.apk" dist/CanliAltyazi_ARMv7.apk
+          cp "$OUT/app-arm64-v8a-debug.apk" dist/Baloncuk_ARM64.apk
+          cp "$OUT/app-armeabi-v7a-debug.apk" dist/Baloncuk_ARMv7.apk
           for f in dist/*.apk; do
             test -s "$f"
             "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$f"
           done
           ls -lh dist/
           sha256sum dist/*.apk
+          { echo '## APK'; ls -lh dist/ | tail -n +2; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: APK yukle (Artifacts)
         uses: actions/upload-artifact@v4
         with:
-          name: CanliAltyazi-APK
+          name: Baloncuk-APK
           path: dist/*.apk
           if-no-files-found: error
           compression-level: 0
 
-      # Telefondan tek dokunusla indirmek icin Releases sayfasina da koy
       - name: Release olarak yayinla
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: canli-altyazi-${{ github.run_number }}
-          name: Canli Altyazi APK (derleme ${{ github.run_number }})
+          tag_name: baloncuk-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Baloncuk Manga Okuyucu (derleme ${{ github.run_number }})
           body: |
-            Cogu telefon icin CanliAltyazi_ARM64.apk dosyasini indir. Eski 32-bit telefonlar icin ARMv7.
-            Kaynak commit ${{ github.sha }}
+            Çoğu telefon için Baloncuk_ARM64.apk dosyasını indir. Eski 32-bit telefonlar için ARMv7.
+            Kaynak commit ${{ github.sha }} (dal: baloncuk-manga)
           files: dist/*.apk
 
       - name: Test raporlari (hata olursa)

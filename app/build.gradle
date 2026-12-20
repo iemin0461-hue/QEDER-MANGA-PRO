@@ -3,22 +3,22 @@ plugins {
 }
 
 android {
-    namespace 'com.canlialtyazi.app'
+    namespace 'com.qeder.baloncuk'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'com.canlialtyazi.app'
+        applicationId 'com.qeder.baloncuk'
         minSdk 24
         targetSdk 35
-        versionCode 4
-        versionName '1.0.4'
+        versionCode 1
+        versionName '1.0.0'
     }
 
-    // Sabit imza: GitHub derlemesi anahtarı önbellekten getirir (CANLI_KEYSTORE).
-    // Böylece her yeni sürüm eskisinin üstüne kurulur. Yerelde (Android Studio) normal debug anahtarı kullanılır.
+    // Sabit imza: GitHub derlemesi anahtarı önbellekten getirir (BALONCUK_KEYSTORE).
+    // Böylece her yeni sürüm eskisinin üstüne kurulur, okuma geçmişi ve ayarlar korunur.
     signingConfigs {
         debug {
-            def ks = System.getenv('CANLI_KEYSTORE')
+            def ks = System.getenv('BALONCUK_KEYSTORE')
             if (ks != null && file(ks).exists()) {
                 storeFile file(ks)
                 storePassword 'android'
@@ -28,7 +28,7 @@ android {
         }
     }
 
-    // Telefona özel APK'lar: x86/x86_64 (emülatör) kütüphaneleri atılır, boyut ~3'te 1'e iner
+    // Telefona özel APK'lar: emülatör (x86) kütüphaneleri atılır, boyut küçülür
     splits {
         abi {
             enable true
@@ -49,12 +49,26 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
 }
 
 dependencies {
-    // Cihaz içi OCR (Latin alfabesi, model APK içinde gömülü: internetsiz çalışır)
+    // Cihaz içi OCR: Latin, Japonca, Korece, Çince modelleri APK içinde (internetsiz çalışır)
     implementation 'com.google.mlkit:text-recognition:16.0.1'
-    // Cihaz içi çeviri (dil modeli ilk açılışta bir kez indirilir)
+    implementation 'com.google.mlkit:text-recognition-japanese:16.0.1'
+    implementation 'com.google.mlkit:text-recognition-korean:16.0.1'
+    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
+    // Dil kimliği (İngilizce mi İspanyolca mı…), APK içinde
+    implementation 'com.google.mlkit:language-id:17.0.6'
+    // Cihaz içi çeviri (her dil modeli ilk kullanımda bir kez iner)
     implementation 'com.google.mlkit:translate:17.0.3'
     testImplementation 'junit:junit:4.13.2'
 }

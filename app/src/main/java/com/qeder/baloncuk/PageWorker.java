@@ -1,0 +1,377 @@
+package com.qeder.baloncuk;
+
+import android.graphics.Bitmap;
+
+import com.qeder.baloncuk.core.Bubble;
+import com.qeder.baloncuk.core.BubbleDetector;
+import com.qeder.baloncuk.core.IRect;
+import com.qeder.baloncuk.core.ScriptDetector;
+import com.qeder.baloncuk.core.Sfx;
+import com.qeder.baloncuk.core.TextLine;
+import com.qeder.baloncuk.core.TextNormalizer;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Arka planda sayfa sayfa: OCR -> dil -> balon -> çeviri -> çizim.
+ * Kuyruktan her seferinde okunan sayfaya en yakın iş seçilir (önce şu an, sonra ileri sayfalar).
+ */
+final class PageWorker {
+
+    interface Host {
+        Chapter chapter();
+
+        int currentPage();
+
+        boolean rtl();
+
+        /** Orijinal bitmap (önbellekten ya da çözerek; bloklar). */
+        Bitmap original(int i) throws Exception;
+
+        void onResult(int i, PageResult r, Bitmap composited);
+
+        void onStatus(String s);
+
+        void onLanguage(String script, String lang, boolean fresh);
+
+        void onError(int i, String msg);
+    }
+
+    private final Host host;
+    private final Prefs prefs;
+    private final File filesDir;
+    final OcrEngine ocr = new OcrEngine();
+    final TranslatorEngine tr = new TranslatorEngine();
+    final Compositor comp;
+    private final PageResult[] results;
+    private final Set<Integer> pending = new HashSet<>();
+    private final Object lock = new Object();
+    private volatile boolean running = true;
+    private volatile boolean paused = false;
+    private volatile int generation = 0;
+    private String sig;
+    private final Thread thread;
+
+    PageWorker(android.content.Context ctx, Host host, Prefs prefs, int pageCount) {
+        this.host = host;
+        this.prefs = prefs;
+        this.filesDir = ctx.getFilesDir();
+        this.comp = new Compositor(ctx);
+        this.results = new PageResult[pageCount];
+        this.sig = prefs.translationSig();
+        thread = new Thread(this::loop, "baloncuk-worker");
+        thread.setPriority(Thread.NORM_PRIORITY - 1);
+        thread.start();
+    }
+
+    void request(int i) {
+        if (i < 0 || i >= results.length) return;
+        synchronized (lock) {
+            pending.add(i);
+            lock.notifyAll();
+        }
+    }
+
+    void setPaused(boolean p) {
+        synchronized (lock) {
+            paused = p;
+            lock.notifyAll();
+        }
+    }
+
+    void clearPending() {
+        synchronized (lock) {
+            pending.clear();
+        }
+    }
+
+    int pendingCount() {
+        synchronized (lock) {
+            return pending.size();
+        }
+    }
+
+    PageResult result(int i) {
+        return i >= 0 && i < results.length ? results[i] : null;
+    }
+
+    /** Ayarlar değişti: çeviri imzası farklıysa bellek sonuçlarını at. */
+    void onPrefsChanged() {
+        String s = prefs.translationSig();
+        if (!s.equals(sig)) {
+            sig = s;
+            generation++;
+            synchronized (lock) {
+                for (int i = 0; i < results.length; i++) results[i] = null;
+                pending.clear();
+            }
+        }
+    }
+
+    /** Dili sıfırla ve tüm bölümü yeniden işle. */
+    void redetectLanguage() {
+        generation++;
+        ocr.resetLanguage();
+        synchronized (lock) {
+            for (int i = 0; i < results.length; i++) results[i] = null;
+            pending.clear();
+        }
+        PageResult.deleteTree(PageResult.dir(filesDir, host.chapter().key));
+    }
+
+    void forget(int i) {
+        if (i < 0 || i >= results.length) return;
+        generation++;
+        results[i] = null;
+        File f = PageResult.file(filesDir, host.chapter().key, i, sig);
+        f.delete();
+    }
+
+    void store(int i, PageResult r) {
+        results[i] = r;
+        r.save(PageResult.file(filesDir, host.chapter().key, i, sig));
+    }
+
+    void shutdown() {
+        running = false;
+        synchronized (lock) {
+            lock.notifyAll();
+        }
+        thread.interrupt();
+        new Thread(() -> {
+            try { thread.join(15000); } catch (InterruptedException ignored) { }
+            ocr.close();
+            tr.close();
+        }).start();
+    }
+
+    private void loop() {
+        while (running) {
+            int job;
+            synchronized (lock) {
+                while (running && (pending.isEmpty() || paused)) {
+                    try {
+                        lock.wait();
+                    } catch (InterruptedException e) {
+                        if (!running) return;
+                    }
+                }
+                if (!running) return;
+                job = pickNearest();
+                pending.remove(job);
+            }
+            try {
+                process(job);
+            } catch (Throwable t) {
+                if (running) host.onError(job, describe(t));
+            }
+        }
+    }
+
+    static String describe(Throwable t) {
+        if (t instanceof OutOfMemoryError) return "Bellek yetmedi";
+        Throwable c = t;
+        while (c.getCause() != null && c.getCause() != c) c = c.getCause();
+        String m = c.getMessage();
+        return m == null ? c.getClass().getSimpleName() : m;
+    }
+
+    private int pickNearest() {
+        int cur = host.currentPage();
+        int best = -1;
+        int bestScore = Integer.MAX_VALUE;
+        for (int i : pending) {
+            int d = i - cur;
+            int score = d >= 0 ? d : (-d * 3 + 1);
+            if (score < bestScore) {
+                bestScore = score;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    /** Sayfanın sonucunu bellekten/diskten getirir veya hesaplar; sonra çizer. */
+    void process(int i) throws Exception {
+        int gen = generation;
+        Bitmap bmp = host.original(i);
+        PageResult r = obtain(i, bmp, gen);
+        if (r == null || gen != generation || !running) return;
+        Bitmap out = comp.render(bmp, r, prefs);
+        host.onResult(i, r, out);
+    }
+
+    /** Dışa aktarma gibi eşzamanlı kullanım için: çevrilmiş sayfa bitmap'i (yoksa orijinal). */
+    Bitmap renderSync(int i) throws Exception {
+        Bitmap bmp = host.original(i);
+        PageResult r = obtain(i, bmp, generation);
+        return r == null ? bmp : comp.render(bmp, r, prefs);
+    }
+
+    private PageResult obtain(int i, Bitmap bmp, int gen) throws Exception {
+        PageResult r = results[i];
+        if (r != null && (r.w != bmp.getWidth() || r.h != bmp.getHeight())) r = null;
+        File f = PageResult.file(filesDir, host.chapter().key, i, sig);
+        if (r == null) {
+            r = PageResult.load(f);
+            if (r != null && (r.w != bmp.getWidth() || r.h != bmp.getHeight())) r = null;
+            if (r != null && r.script != null && ocr.lockedScript() == null && "auto".equals(prefs.srcLang())) {
+                ocr.setKnownLanguage(r.script, r.lang);
+                host.onLanguage(r.script, r.lang, false);
+            }
+        }
+        if (r == null) {
+            host.onStatus("Sayfa " + (i + 1) + " okunuyor…");
+            r = compute(bmp);
+            if (gen != generation) return null;
+            r.save(f);
+        }
+        results[i] = r;
+        return r;
+    }
+
+    private PageResult compute(Bitmap bmp) throws Exception {
+        long t0 = System.currentTimeMillis();
+        OcrEngine.Result o = ocr.analyze(bmp, prefs.srcLang());
+        if (o.probed && o.script != null && ocr.lockedScript() != null) {
+            host.onLanguage(o.script, o.lang, true);
+        }
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        List<Bubble> bs;
+        {
+            int[] px = new int[w * h];
+            bmp.getPixels(px, 0, w, 0, 0, w, h);
+            bs = BubbleDetector.detect(px, w, h, o.lines, host.rtl());
+        }
+        translateBubbles(bs, o.script, o.lang);
+        PageResult r = new PageResult();
+        r.w = w;
+        r.h = h;
+        r.lang = o.lang;
+        r.script = o.script;
+        r.bubbles.addAll(bs);
+        r.ms = System.currentTimeMillis() - t0;
+        return r;
+    }
+
+    /** Balon metinlerini hazırlar (büyük harf, sözlük, efekt, filigran) ve çevirir. */
+    void translateBubbles(List<Bubble> bs, String script, String lang) throws Exception {
+        List<String[]> g = TextNormalizer.parseGlossary(prefs.glossary());
+        List<String> texts = new ArrayList<>();
+        List<Bubble> targets = new ArrayList<>();
+        for (Bubble b : bs) {
+            b.lang = lang;
+            b.original = TextNormalizer.joinBubble(b.lines, script);
+            if (!TextNormalizer.hasLetters(b.original)) {
+                b.skip = true;
+                continue;
+            }
+            if (prefs.skipCredits() && TextNormalizer.isCredit(b.original)) {
+                b.credit = true;
+                continue;
+            }
+            if (prefs.sfx()) {
+                String s = Sfx.lookup(b.original, script);
+                if (s != null) {
+                    b.translated = s;
+                    b.sfx = true;
+                    continue;
+                }
+            }
+            String prepared = TextNormalizer.fixCaps(b.original, lang);
+            prepared = TextNormalizer.applyGlossary(prepared, g);
+            texts.add(prepared);
+            targets.add(b);
+        }
+        if (texts.isEmpty()) return;
+        host.onStatus("Çevriliyor (" + texts.size() + " balon)…");
+        List<String> out = tr.translateAll(texts, lang, prefs, g, host::onStatus);
+        for (int k = 0; k < targets.size() && k < out.size(); k++) {
+            String t = out.get(k);
+            if (t == null) continue;
+            t = TextNormalizer.polishTurkish(TextNormalizer.applyGlossary(t, g));
+            targets.get(k).translated = t;
+        }
+    }
+
+    /**
+     * Elle seçilen bölgeyi okuyup çevirir ve sayfa sonucuna ekler (çağıran iş parçacığında, bloklar).
+     * @return eklenen balon sayısı
+     */
+    int translateRegion(int i, IRect rect) throws Exception {
+        Bitmap bmp = host.original(i);
+        PageResult r = obtain(i, bmp, generation);
+        if (r == null) throw new Exception("Sayfa hazır değil");
+        IRect rr = rect.clamp(bmp.getWidth(), bmp.getHeight());
+        if (rr.w() < 8 || rr.h() < 8) return 0;
+        Bitmap crop = Bitmap.createBitmap(bmp, rr.l, rr.t, rr.w(), rr.h());
+        float up = 1f;
+        if (Math.max(crop.getWidth(), crop.getHeight()) < 700) {
+            up = 2f;
+            Bitmap big = Bitmap.createScaledBitmap(crop, crop.getWidth() * 2, crop.getHeight() * 2, true);
+            if (big != crop) crop.recycle();
+            crop = big;
+        }
+        OcrEngine.Result o = ocr.analyze(crop, prefs.srcLang());
+        crop.recycle();
+        if (o.lines.isEmpty()) return 0;
+        List<TextLine> lines = new ArrayList<>();
+        for (TextLine t : o.lines) {
+            IRect b = new IRect(Math.round(t.box.l / up) + rr.l, Math.round(t.box.t / up) + rr.t,
+                    Math.round(t.box.r / up) + rr.l, Math.round(t.box.b / up) + rr.t);
+            TextLine k = new TextLine(b, t.text, t.block);
+            k.vertical = t.vertical;
+            lines.add(k);
+        }
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        int[] px = new int[w * h];
+        bmp.getPixels(px, 0, w, 0, 0, w, h);
+        List<Bubble> bs = BubbleDetector.detect(px, w, h, lines, host.rtl());
+        if (bs.isEmpty()) return 0;
+        // Seçim kullanıcının niyetidir: hepsini tek balon say
+        Bubble one = bs.get(0);
+        for (int k = 1; k < bs.size(); k++) {
+            Bubble x = bs.get(k);
+            one.lines.addAll(x.lines);
+            one.textBox = one.textBox.union(x.textBox);
+            one.region = one.region.union(x.region);
+        }
+        one.layout = one.layout.union(rr.inset(rr.w() / 20, rr.h() / 20)).intersect(rr.expand(4, 4));
+        if (one.layout.isEmpty()) one.layout = new IRect(rr);
+        if (!one.closed) one.region = one.region.union(rr).clamp(w, h);
+        one.manual = true;
+        List<Bubble> only = new ArrayList<>();
+        only.add(one);
+        String script = o.script != null ? o.script : ScriptDetector.LATIN;
+        translateBubbles(only, script, o.lang);
+        one.skip = false;
+        one.credit = false;
+        if (one.translated == null) one.translated = one.original;
+        // Çakışan eski balonları kaldır
+        List<Bubble> keep = new ArrayList<>();
+        for (Bubble b : r.bubbles) {
+            if (b.textBox.overlapOfSmaller(one.textBox) > 0.4) continue;
+            keep.add(b);
+        }
+        keep.add(one);
+        r.bubbles.clear();
+        r.bubbles.addAll(keep);
+        store(i, r);
+        Bitmap out = comp.render(bmp, r, prefs);
+        host.onResult(i, r, out);
+        return 1;
+    }
+
+    /** Kullanıcı düzeltmesi/gizleme sonrası yeniden çiz ve kaydet. */
+    void recompose(int i) throws Exception {
+        PageResult r = results[i];
+        if (r == null) return;
+        store(i, r);
+        Bitmap bmp = host.original(i);
+        host.onResult(i, r, comp.render(bmp, r, prefs));
+    }
+}
