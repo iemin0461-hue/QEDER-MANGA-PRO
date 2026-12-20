@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Canlı Altyazı</string>
+
+    <!-- Ana ekran -->
+    <string name="title">Canlı Altyazı Çevirmen</string>
+    <string name="intro">Videoya gömülü İngilizce altyazıları ekrandan okur ve anında Türkçeye çevirip üstte gösterir. Çeviri telefonda yapılır, video izlerken internet harcamaz.</string>
+    <string name="status_running">Durum: ÇALIŞIYOR</string>
+    <string name="status_stopped">Durum: kapalı</string>
+
+    <string name="btn_overlay">1) Ekran üstünde gösterme izni ver</string>
+    <string name="label_source">Videodaki altyazı dili</string>
+    <string name="btn_model">2) Türkçe çeviri modelini indir (~30 MB, bir kez)</string>
+    <string name="model_ready">Çeviri modeli hazır ✓</string>
+    <string name="model_missing">Çeviri modeli henüz indirilmedi</string>
+    <string name="model_unknown">Model durumu okunamadı</string>
+    <string name="model_downloading">Model indiriliyor… (Wi-Fi önerilir)</string>
+    <string name="model_fail">Model indirilemedi: %1$s</string>
+
+    <string name="section_region">Tarama bölgesi (altyazının çıktığı şerit)</string>
+    <string name="label_top">Üst kenar: ekranın yüzde %1$d noktası</string>
+    <string name="label_height">Yükseklik: ekranın yüzde %1$d kadarı</string>
+    <string name="btn_preview">Bölgeyi ekranda göster (6 sn)</string>
+    <string name="region_label">Tarama bölgesi: altyazı bu kutunun içinde olmalı</string>
+
+    <string name="section_display">Görünüm ve hız</string>
+    <string name="label_interval">Tarama aralığı: %1$d ms</string>
+    <string name="label_size">Çeviri yazı boyutu: %1$d sp</string>
+    <string name="cb_sentence">Cümle modu: parça parça gelen altyazıları birleştir</string>
+    <string name="cb_original">Orijinal yazıyı da altında göster</string>
+    <string name="cb_case">BÜYÜK HARF altyazıları düzelt (daha iyi çeviri)</string>
+    <string name="cb_secure">Çeviri balonunu taramadan gizle (önerilir)</string>
+    <string name="btn_reset_pos">Balon konumunu sıfırla</string>
+
+    <string name="btn_start">3) BAŞLAT</string>
+    <string name="btn_stop">Durdur</string>
+    <string name="tips">İpuçları:\n• Başlattıktan sonra videoyu aç. Balonu parmağınla sürükleyebilirsin.\n• Balonu altyazı şeridinin üstüne koyma, yoksa orijinal yazı okunamaz.\n• Altyazı okunmuyorsa önce \"Bölgeyi ekranda göster\" ile kutuyu altyazıya oturt.\n• Ekran paylaşımı sorulunca \"Tüm ekran\" seç.\n• Ekran tamamen siyah okunuyorsa \"taramadan gizle\" seçeneğini kapatmayı dene.</string>
+
+    <!-- Toast mesajları -->
+    <string name="toast_overlay_ok">Ekran üstü izni zaten var ✓</string>
+    <string name="toast_need_overlay">Önce ekran üstünde gösterme izni gerekli</string>
+    <string name="toast_preview">Şimdi videoya geç: kırmızı kutu 6 saniye görünecek</string>
+    <string name="toast_pos_reset">Balon bir sonraki başlatmada varsayılan yere gelecek</string>
+    <string name="toast_restart_needed">Dil değişikliği için durdurup yeniden başlat</string>
+    <string name="toast_already">Zaten çalışıyor</string>
+    <string name="toast_capture_denied">Ekran yakalama izni verilmedi</string>
+    <string name="toast_started">Başladı! Şimdi videoyu aç.</string>
+
+    <!-- Balon -->
+    <string name="overlay_starting">Hazırlanıyor…</string>
+    <string name="overlay_ready">Hazır: altyazı bekleniyor…</string>
+    <string name="overlay_paused">⏸ Duraklatıldı</string>
+    <string name="overlay_model_wait">⏳ Model iniyor… %1$s</string>
+    <string name="overlay_model_fail">Çeviri modeli indirilemedi (internet?): %1$s</string>
+
+    <!-- Bildirim -->
+    <string name="notif_channel">Canlı çeviri</string>
+    <string name="notif_title">Canlı altyazı çevirisi açık</string>
+    <string name="notif_text">Ekrandaki altyazı okunuyor ve Türkçeye çevriliyor</string>
+    <string name="notif_pause">Duraklat / Devam</string>
+    <string name="notif_stop">Durdur</string>
+
+    <!-- Hata -->
+    <string name="err_projection">Ekran yakalama başlatılamadı</string>
+    <string name="err_overlay">Balon açılamadı: ekran üstü iznini kontrol et</string>
+
+    <string-array name="src_lang_names">
+        <item>İngilizce</item>
+        <item>İspanyolca</item>
+        <item>Fransızca</item>
+        <item>Almanca</item>
+        <item>Portekizce</item>
+        <item>İtalyanca</item>
+    </string-array>
+</resources>

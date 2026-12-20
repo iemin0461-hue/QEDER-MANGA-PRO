@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:background="@color/bg">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/title"
+            android:textColor="@color/text"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <TextView
+            style="@style/Label"
+            android:text="@string/intro"
+            android:textColor="@color/text_dim" />
+
+        <TextView
+            android:id="@+id/tvStatus"
+            style="@style/Label"
+            android:layout_marginTop="14dp"
+            android:background="@color/card"
+            android:padding="12dp"
+            android:text="@string/status_stopped"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnOverlay"
+            style="@style/Btn"
+            android:text="@string/btn_overlay" />
+
+        <TextView
+            style="@style/Label"
+            android:text="@string/label_source" />
+
+        <Spinner
+            android:id="@+id/spSource"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="4dp" />
+
+        <Button
+            android:id="@+id/btnModel"
+            style="@style/Btn"
+            android:text="@string/btn_model" />
+
+        <TextView
+            android:id="@+id/tvModel"
+            style="@style/Label"
+            android:text="@string/model_unknown"
+            android:textColor="@color/text_dim" />
+
+        <TextView
+            style="@style/Section"
+            android:text="@string/section_region" />
+
+        <TextView
+            android:id="@+id/tvTop"
+            style="@style/Label" />
+
+        <SeekBar
+            android:id="@+id/sbTop"
+            android:layout_width="match_parent"
+            android:layout_height="40dp" />
+
+        <TextView
+            android:id="@+id/tvHeight"
+            style="@style/Label" />
+
+        <SeekBar
+            android:id="@+id/sbHeight"
+            android:layout_width="match_parent"
+            android:layout_height="40dp" />
+
+        <Button
+            android:id="@+id/btnPreview"
+            style="@style/Btn"
+            android:text="@string/btn_preview" />
+
+        <TextView
+            style="@style/Section"
+            android:text="@string/section_display" />
+
+        <TextView
+            android:id="@+id/tvInterval"
+            style="@style/Label" />
+
+        <SeekBar
+            android:id="@+id/sbInterval"
+            android:layout_width="match_parent"
+            android:layout_height="40dp" />
+
+        <TextView
+            android:id="@+id/tvSize"
+            style="@style/Label" />
+
+        <SeekBar
+            android:id="@+id/sbSize"
+            android:layout_width="match_parent"
+            android:layout_height="40dp" />
+
+        <CheckBox
+            android:id="@+id/cbSentence"
+            style="@style/Check"
+            android:text="@string/cb_sentence" />
+
+        <CheckBox
+            android:id="@+id/cbOriginal"
+            style="@style/Check"
+            android:text="@string/cb_original" />
+
+        <CheckBox
+            android:id="@+id/cbCase"
+            style="@style/Check"
+            android:text="@string/cb_case" />
+
+        <CheckBox
+            android:id="@+id/cbSecure"
+            style="@style/Check"
+            android:text="@string/cb_secure" />
+
+        <Button
+            android:id="@+id/btnResetPos"
+            style="@style/Btn"
+            android:text="@string/btn_reset_pos" />
+
+        <Button
+            android:id="@+id/btnStart"
+            style="@style/Btn"
+            android:layout_marginTop="22dp"
+            android:backgroundTint="@color/accent"
+            android:minHeight="60dp"
+            android:text="@string/btn_start"
+            android:textColor="#FFFFFFFF"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnStop"
+            style="@style/Btn"
+            android:backgroundTint="@color/stop"
+            android:text="@string/btn_stop"
+            android:textColor="#FFFFFFFF" />
+
+        <TextView
+            style="@style/Label"
+            android:layout_marginTop="18dp"
+            android:layout_marginBottom="24dp"
+            android:lineSpacingExtra="4dp"
+            android:text="@string/tips"
+            android:textColor="@color/text_dim" />
+    </LinearLayout>
+</ScrollView>

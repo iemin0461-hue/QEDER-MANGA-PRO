@@ -1,0 +1,79 @@
+name: Canli Altyazi APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Kodu al
+        uses: actions/checkout@v4
+
+      - name: Java 17 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle 8.9 kur
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Hazir Android SDK kontrolu
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Android SDK: $SDK"
+          test -f "$SDK/platforms/android-35/android.jar"
+          test -x "$SDK/build-tools/35.0.0/apksigner"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          printf 'sdk.dir=%s\n' "$SDK" > local.properties
+
+      - name: Testler ve APK
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+
+      - name: APK dogrula ve hazirla
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          mkdir -p dist
+          cp "$APK" dist/CanliAltyazi.apk
+          ls -lh dist/
+          sha256sum dist/CanliAltyazi.apk
+
+      - name: APK yukle (Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CanliAltyazi-APK
+          path: dist/CanliAltyazi.apk
+          if-no-files-found: error
+          compression-level: 0
+
+      # Telefondan tek dokunusla indirmek icin Releases sayfasina da koy
+      - name: Release olarak yayinla
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: canli-altyazi-${{ github.run_number }}
+          name: Canli Altyazi APK (derleme ${{ github.run_number }})
+          body: Telefona indirip kur. Kaynak commit ${{ github.sha }}
+          files: dist/CanliAltyazi.apk
+
+      - name: Test raporlari (hata olursa)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-raporlari
+          path: app/build/reports/tests/

@@ -1,5 +1,8 @@
-# QEDER Manga Translator Pro
+# Canlı Altyazı Çevirmen
 
-Android V1.0 RC1 — cihaz üzerinde manga OCR ve Türkçe çeviri geliştirmesi.
+Videoya gömülü İngilizce altyazıyı ekrandan okuyup Türkçeye çeviren Android uygulaması.
+Kurulum, kullanım ve derleme: **[BENIOKU.md](BENIOKU.md)**
 
-[Kurulum, kullanım ve sınırlar](ANDROID.md).
+APK: sağdaki **Releases** bölümünden `CanliAltyazi.apk` dosyasını indir.
+
+> Önceki proje (QEDER Manga Pro RC15) silinmedi: **`yedek-qeder-manga-rc15`** dalında olduğu gibi duruyor.
