@@ -25,7 +25,7 @@ Bu paket kaynak koddur. APK'ya çevirmek için iki yol var:
      dosya adına `.github/workflows/build.yml` yaz, bu paketteki aynı dosyanın içeriğini yapıştır, kaydet.
 5. Üstteki **Actions** sekmesine gir. "APK Derle" kendiliğinden çalışır (yaklaşık 5-8 dakika).
 6. Yeşil tik çıkınca depo ana sayfasının sağındaki **Releases** bölümüne gir →
-   **CanliAltyazi.apk** dosyasına dokun, doğrudan iner (telefondan en kolayı bu).
+   **CanliAltyazi_ARM64.apk** dosyasına dokun, doğrudan iner (eski 32-bit telefonlar için ARMv7).
    Alternatif: işe tıkla → altta **Artifacts** → **CanliAltyazi-APK** (zip içinde APK).
 7. APK'yı telefona at ve kur ("Bilinmeyen kaynaklar" iznini ver).
 

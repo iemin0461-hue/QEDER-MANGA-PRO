@@ -14,10 +14,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Kodu al
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Java 17 kur
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -46,19 +46,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          OUT=app/build/outputs/apk/debug
+          ls -lh "$OUT"
           mkdir -p dist
-          cp "$APK" dist/CanliAltyazi.apk
+          cp "$OUT/app-arm64-v8a-debug.apk" dist/CanliAltyazi_ARM64.apk
+          cp "$OUT/app-armeabi-v7a-debug.apk" dist/CanliAltyazi_ARMv7.apk
+          for f in dist/*.apk; do
+            test -s "$f"
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$f"
+          done
           ls -lh dist/
-          sha256sum dist/CanliAltyazi.apk
+          sha256sum dist/*.apk
 
       - name: APK yukle (Artifacts)
         uses: actions/upload-artifact@v4
         with:
           name: CanliAltyazi-APK
-          path: dist/CanliAltyazi.apk
+          path: dist/*.apk
           if-no-files-found: error
           compression-level: 0
 
@@ -68,8 +72,10 @@ jobs:
         with:
           tag_name: canli-altyazi-${{ github.run_number }}
           name: Canli Altyazi APK (derleme ${{ github.run_number }})
-          body: Telefona indirip kur. Kaynak commit ${{ github.sha }}
-          files: dist/CanliAltyazi.apk
+          body: |
+            Cogu telefon icin CanliAltyazi_ARM64.apk dosyasini indir. Eski 32-bit telefonlar icin ARMv7.
+            Kaynak commit ${{ github.sha }}
+          files: dist/*.apk
 
       - name: Test raporlari (hata olursa)
         if: failure()
