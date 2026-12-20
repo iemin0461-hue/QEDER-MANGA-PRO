@@ -41,11 +41,28 @@ jobs:
 
       # Her derlemede aynı imza: güncellemeler eskisinin üstüne kurulur (ayarlar korunur).
       # Not: GitHub önbelleği 7 gün hiç derleme olmazsa silinir; o zaman bir kez kaldır-kur gerekir.
-      - name: Sabit imza anahtari
+      - name: Sabit imza anahtarini getir
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: canli-altyazi-debug-keystore-v1
+          path: ~/canli-keystore
+          key: canli-altyazi-keystore-v1
+
+      - name: Imza anahtari yoksa olustur
+        shell: bash
+        run: |
+          set -euo pipefail
+          KS="$HOME/canli-keystore/debug.keystore"
+          if [ ! -f "$KS" ]; then
+            mkdir -p "$HOME/canli-keystore"
+            keytool -genkeypair -keystore "$KS" -storepass android -alias androiddebugkey \
+              -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Canli Altyazi, O=Kisisel, C=TR"
+            echo "Yeni imza anahtari olusturuldu"
+          else
+            echo "Onceki imza anahtari kullaniliyor"
+          fi
+          keytool -list -keystore "$KS" -storepass android | grep -i "SHA-256" || true
+          echo "CANLI_KEYSTORE=$KS" >> "$GITHUB_ENV"
 
       - name: Testler ve APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug

@@ -10,8 +10,22 @@ android {
         applicationId 'com.canlialtyazi.app'
         minSdk 24
         targetSdk 35
-        versionCode 3
-        versionName '1.0.3'
+        versionCode 4
+        versionName '1.0.4'
+    }
+
+    // Sabit imza: GitHub derlemesi anahtarı önbellekten getirir (CANLI_KEYSTORE).
+    // Böylece her yeni sürüm eskisinin üstüne kurulur. Yerelde (Android Studio) normal debug anahtarı kullanılır.
+    signingConfigs {
+        debug {
+            def ks = System.getenv('CANLI_KEYSTORE')
+            if (ks != null && file(ks).exists()) {
+                storeFile file(ks)
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
+        }
     }
 
     // Telefona özel APK'lar: x86/x86_64 (emülatör) kütüphaneleri atılır, boyut ~3'te 1'e iner
