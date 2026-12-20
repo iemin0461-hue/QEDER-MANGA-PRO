@@ -476,7 +476,7 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
         ui.post(() -> {
             inFlightT.remove(i);
             failedT.add(i);
-            setStatus("⚠ Sayfa " + (i + 1) + ": " + msg);
+            setStatus("⚠ Sayfa " + (i + 1) + ": " + msg + " — yeniden denemek için ⋮ → Bu sayfayı yeniden çevir");
         });
     }
 
