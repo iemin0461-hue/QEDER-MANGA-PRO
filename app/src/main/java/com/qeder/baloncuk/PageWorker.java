@@ -10,6 +10,7 @@ import com.qeder.baloncuk.core.ScriptDetector;
 import com.qeder.baloncuk.core.Sfx;
 import com.qeder.baloncuk.core.TextLine;
 import com.qeder.baloncuk.core.TextNormalizer;
+import com.qeder.baloncuk.core.VerticalText;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -277,15 +278,37 @@ final class PageWorker {
         {
             int[] px = new int[w * h];
             bmp.getPixels(px, 0, w, 0, 0, w, h);
-            if (prefs.deepScan() && o.script != null) {
+            boolean vert = OcrEngine.verticalScript(o.script);
+            if ((prefs.deepScan() || vert) && o.script != null) {
                 List<IRect> known = new ArrayList<>();
                 for (TextLine t : lines) known.add(t.box);
-                List<BubbleFinder.Candidate> cs = BubbleFinder.find(px, w, h, known, 8);
+                // Dikey yazıda eleme OCR'dan önce ucuzca yapılır (karakter hücresi skoru): daha çok aday bakılabilir
+                List<BubbleFinder.Candidate> cs = BubbleFinder.find(px, w, h, known, vert ? 30 : 8);
+                int horizontalTries = 0;
                 cands = cs.size();
-                if (!cs.isEmpty()) host.onStatus("Derin tarama: " + cs.size() + " olası balon yeniden okunuyor…");
+                if (!cs.isEmpty()) host.onStatus("Derin tarama: " + cs.size() + " olası balon okunuyor…");
+                int blk = 3000;
                 for (BubbleFinder.Candidate c : cs) {
-                    List<TextLine> got = ocrCrop(bmp, c.region.expand(6, 6).clamp(w, h), o.script);
-                    if (!ScriptDetector.plausible(OcrEngine.joinAll(got), o.script)) continue;
+                    List<TextLine> got = null;
+                    if (vert) {
+                        // Dikey Çince/Japonca: karakterleri yatay dizip oku
+                        OcrEngine.Vro v = ocr.readVertical(px, w, h, c.region, c.meanLuma, o.script);
+                        if (v != null) {
+                            got = v.lines(blk++);
+                            // Bu balonda OCR'ın bozuk okuduğu satırları at
+                            List<TextLine> keep = new ArrayList<>();
+                            for (TextLine k : lines) if (!c.region.contains(k.box.cx(), k.box.cy())) keep.add(k);
+                            lines.clear();
+                            lines.addAll(keep);
+                        }
+                    }
+                    if (got == null && prefs.deepScan()) {
+                        if (vert && VerticalText.columns(px, w, h, c.region, c.meanLuma) != null) continue; // dikey ama yazı değil (yüz vb.)
+                        if (++horizontalTries > 6) continue;
+                        got = ocrCrop(bmp, c.region.expand(6, 6).clamp(w, h), o.script);
+                        if (!ScriptDetector.plausible(OcrEngine.joinAll(got), o.script)) continue;
+                    }
+                    if (got == null) continue;
                     for (TextLine t : got) {
                         boolean dup = false;
                         for (TextLine k : lines) {
@@ -299,6 +322,29 @@ final class PageWorker {
                 }
             }
             bs = BubbleDetector.detect(px, w, h, lines, host.rtl());
+            // ML Kit dikey sütunları okuduysa genelde bozuk okur: yatay dizerek yeniden oku
+            if (vert) {
+                for (Bubble b : bs) {
+                    boolean anyVert = false, fromVro = false;
+                    for (TextLine t : b.lines) {
+                        if (t.vertical) anyVert = true;
+                        if (t.block >= 3000) fromVro = true;
+                    }
+                    if (!anyVert || fromVro) continue;
+                    IRect area = b.closed ? b.region : b.textBox.expand((int) (b.lineSize * 0.6), (int) (b.lineSize * 0.6)).clamp(w, h);
+                    OcrEngine.Vro v = ocr.readVertical(px, w, h, area, b.bgLuma, o.script);
+                    if (v == null) continue;
+                    int cur = ScriptDetector.cjkChars(TextNormalizer.joinBubble(b.lines, o.script));
+                    if (ScriptDetector.cjkChars(v.text) < cur * 0.7) continue;
+                    IRect tb = b.textBox.union(v.box());
+                    b.lines.clear();
+                    b.lines.addAll(v.lines(3500));
+                    b.textBox = tb;
+                    if (b.layout != null) b.layout = b.layout.union(tb).intersect(b.closed ? b.region.expand(2, 2) : new IRect(0, 0, w, h));
+                    deepLines++;
+                }
+            }
+            if (vert) mergeVerticalNeighbors(bs, w, h);
             // Balonda okunmamış kelime kalmış mı: kalmışsa balonu büyütüp yeniden oku
             if (prefs.deepScan() && o.script != null) {
                 int rereads = 0;
@@ -306,7 +352,7 @@ final class PageWorker {
                     if (rereads >= 12) break;
                     if (!b.closed || BubbleDetector.uncoveredInk(px, w, h, b) < 0.2) continue;
                     rereads++;
-                    if (rereadInto(bmp, b, o.script)) deepLines++;
+                    if (rereadInto(bmp, px, b, o.script)) deepLines++;
                 }
             }
         }
@@ -328,9 +374,10 @@ final class PageWorker {
      * Balonu kırpıp yüksek çözünürlükte yeniden okur; daha çok harf okunduysa satırları değiştirir.
      * @return balonun satırları değiştiyse true
      */
-    private boolean rereadInto(Bitmap bmp, Bubble b, String script) throws Exception {
+    private boolean rereadInto(Bitmap bmp, int[] px, Bubble b, String script) throws Exception {
         int w = bmp.getWidth(), h = bmp.getHeight();
         IRect area = (b.closed ? b.region : b.textBox.expand((int) b.lineSize, (int) b.lineSize)).expand(4, 4).clamp(w, h);
+        if (OcrEngine.verticalScript(script) && replaceWithVertical(px, w, h, b, script, area)) return true;
         float want = Math.max(1f, Math.min(3f, 38f / Math.max(8f, b.lineSize)));
         List<TextLine> got = ocrCrop(bmp, area, script, want);
         String now = OcrEngine.joinAll(got);
@@ -347,6 +394,59 @@ final class PageWorker {
         return true;
     }
 
+    /**
+     * Beyaz hâreli balonsuz dikey yazıda her sütun ayrı bölge olarak bulunur ("为什么班里的" | "阳光角色…").
+     * Yan yana, boyu örtüşen dikey sütun gruplarını tek cümle olarak birleştir.
+     */
+    private static void mergeVerticalNeighbors(List<Bubble> bs, int w, int h) {
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            outer:
+            for (int i = 0; i < bs.size(); i++) {
+                Bubble a = bs.get(i);
+                if (!allVertical(a)) continue;
+                for (int j = 0; j < bs.size(); j++) {
+                    if (i == j) continue;
+                    Bubble b = bs.get(j);
+                    if (!allVertical(b)) continue;
+                    // b, a'nın hemen solunda mı (okuma sırasında a'dan sonra gelir)
+                    int gap = a.textBox.l - b.textBox.r;
+                    float s = Math.max(a.lineSize, b.lineSize);
+                    int ov = Math.min(a.textBox.b, b.textBox.b) - Math.max(a.textBox.t, b.textBox.t);
+                    int minH = Math.min(a.textBox.h(), b.textBox.h());
+                    if (gap < -s * 0.3f || gap > s * 0.9f || ov < minH * 0.4f) continue;
+                    if (Math.abs(a.textBox.t - b.textBox.t) > s * 1.5f) continue;
+                    a.lines.addAll(b.lines);
+                    a.textBox = a.textBox.union(b.textBox);
+                    a.region = a.region.union(b.region);
+                    a.layout = a.layout.union(b.layout).clamp(w, h);
+                    a.closed = a.closed && b.closed;
+                    bs.remove(j);
+                    changed = true;
+                    break outer;
+                }
+            }
+        }
+    }
+
+    private static boolean allVertical(Bubble b) {
+        if (b.lines.isEmpty()) return false;
+        for (TextLine t : b.lines) if (!t.vertical) return false;
+        return true;
+    }
+
+    /** Balonun dikey yazısını yatay dizerek okur; başarılıysa satırları değiştirir. */
+    private boolean replaceWithVertical(int[] px, int w, int h, Bubble b, String script, IRect area) throws Exception {
+        OcrEngine.Vro v = ocr.readVertical(px, w, h, area, b.bgLuma, script);
+        if (v == null) return false;
+        IRect tb = b.textBox.union(v.box());
+        b.lines.clear();
+        b.lines.addAll(v.lines(3600));
+        b.textBox = tb;
+        return true;
+    }
+
     /** Kullanıcı isteğiyle tek balonu yeniden oku + çevir + çiz. */
     boolean rereadBubble(int page, Bubble b) throws Exception {
         PageResult r = results[page];
@@ -355,13 +455,21 @@ final class PageWorker {
         String script = r.script != null ? r.script : ScriptDetector.LATIN;
         IRect area = (b.closed ? b.region : b.textBox.expand((int) b.lineSize, (int) b.lineSize)).expand(6, 6)
                 .clamp(bmp.getWidth(), bmp.getHeight());
-        List<TextLine> got = ocrCrop(bmp, area, script, Math.max(1.5f, Math.min(3f, 42f / Math.max(8f, b.lineSize))));
-        if (got.isEmpty()) return false;
-        IRect tb = b.textBox;
-        for (TextLine t : got) tb = tb.union(t.box);
-        b.lines.clear();
-        b.lines.addAll(got);
-        b.textBox = tb;
+        boolean done = false;
+        if (OcrEngine.verticalScript(script)) {
+            int[] px = new int[bmp.getWidth() * bmp.getHeight()];
+            bmp.getPixels(px, 0, bmp.getWidth(), 0, 0, bmp.getWidth(), bmp.getHeight());
+            done = replaceWithVertical(px, bmp.getWidth(), bmp.getHeight(), b, script, area);
+        }
+        if (!done) {
+            List<TextLine> got = ocrCrop(bmp, area, script, Math.max(1.5f, Math.min(3f, 42f / Math.max(8f, b.lineSize))));
+            if (got.isEmpty()) return false;
+            IRect tb = b.textBox;
+            for (TextLine t : got) tb = tb.union(t.box);
+            b.lines.clear();
+            b.lines.addAll(got);
+            b.textBox = tb;
+        }
         b.translated = null;
         b.edited = false;
         b.skip = false;

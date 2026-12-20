@@ -16,13 +16,16 @@ import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions;
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+import com.qeder.baloncuk.core.BubbleFinder;
 import com.qeder.baloncuk.core.IRect;
 import com.qeder.baloncuk.core.ScriptDetector;
+import com.qeder.baloncuk.core.VerticalText;
 import com.qeder.baloncuk.core.TextLine;
 import com.qeder.baloncuk.core.TextNormalizer;
 
 import java.io.Closeable;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -167,6 +170,86 @@ final class OcrEngine implements Closeable {
         return out;
     }
 
+    // ---------------- Dikey yazı (Çince/Japonca) ----------------
+
+    static final class Vro {
+        List<VerticalText.Column> cols;
+        String text;
+        int cells;
+
+        /** Sütun başına bir satır; metin en sağdaki (okumada ilk) sütunda, diğerleri boş. */
+        int bgL = -1;
+
+        List<TextLine> lines(int block) {
+            List<TextLine> out = new ArrayList<>();
+            for (int i = 0; i < cols.size(); i++) {
+                TextLine t = new TextLine(new IRect(cols.get(i).box), i == 0 ? text : "", block);
+                t.vertical = true;
+                t.bgHint = bgL;
+                out.add(t);
+            }
+            return out;
+        }
+
+        IRect box() {
+            IRect b = null;
+            for (VerticalText.Column c : cols) b = b == null ? new IRect(c.box) : b.union(c.box);
+            return b;
+        }
+    }
+
+    static boolean verticalScript(String script) {
+        return ScriptDetector.JA.equals(script) || ScriptDetector.ZH.equals(script);
+    }
+
+    /**
+     * Bölgedeki dikey yazıyı karakter karakter kesip yatay satıra dizer ve öyle okur.
+     * Dikey değilse, yazıya benzemiyorsa (yüz, çizim) ya da okunamadıysa null.
+     */
+    Vro readVertical(int[] px, int w, int h, IRect area, int bgL, String script) throws Exception {
+        List<VerticalText.Column> cols = VerticalText.columns(px, w, h, area, bgL);
+        if (cols == null || VerticalText.textScore(cols) < 0.6) return null;
+        int cells = 0, maxCell = 1;
+        for (VerticalText.Column c : cols) {
+            for (IRect r : c.cells) {
+                cells++;
+                maxCell = Math.max(maxCell, r.h());
+            }
+        }
+        VerticalText.Strip s = VerticalText.strip(px, w, cols, 0xFFFFFF);
+        Bitmap b = Bitmap.createBitmap(s.px, s.w, s.h, Bitmap.Config.ARGB_8888);
+        float up = Math.max(1f, Math.min(3f, 56f / maxCell));
+        up = Math.min(up, 4000f / Math.max(1, s.w));
+        if (up > 1.05f) {
+            Bitmap big = Bitmap.createScaledBitmap(b, Math.round(s.w * up), Math.round(s.h * up), true);
+            if (big != b) b.recycle();
+            b = big;
+        }
+        String text = recognizeLine(b, script);
+        b.recycle();
+        if (ScriptDetector.cjkChars(text) < Math.max(1, cells * 0.4)) return null;
+        Vro v = new Vro();
+        v.cols = cols;
+        v.text = text;
+        v.cells = cells;
+        v.bgL = bgL;
+        return v;
+    }
+
+    /** Yatay satır resmini okuyup soldan sağa tek metin yapar. */
+    String recognizeLine(Bitmap b, String script) throws Exception {
+        Text t = Tasks.await(rec(script).process(InputImage.fromBitmap(b, 0)), 30, TimeUnit.SECONDS);
+        List<Text.Line> ls = new ArrayList<>();
+        for (Text.TextBlock bl : t.getTextBlocks()) ls.addAll(bl.getLines());
+        ls.sort((x, y) -> {
+            Rect rx = x.getBoundingBox(), ry = y.getBoundingBox();
+            return Integer.compare(rx == null ? 0 : rx.left, ry == null ? 0 : ry.left);
+        });
+        StringBuilder sb = new StringBuilder();
+        for (Text.Line l : ls) sb.append(l.getText().replaceAll("\\s+", ""));
+        return sb.toString();
+    }
+
     static String joinAll(List<TextLine> lines) {
         StringBuilder sb = new StringBuilder();
         for (TextLine t : lines) sb.append(t.text).append(' ');
@@ -254,6 +337,42 @@ final class OcrEngine implements Closeable {
                 lockedLang = res.lang;
             }
             return res;
+        }
+        // Dikey Çince/Japonca: OCR sütunları okuyamamış olabilir. Balonları bulup karakterleri yatay dizerek dene.
+        if (!ScriptDetector.latinLooksReal(latText)) {
+            int w = bmp.getWidth(), h = bmp.getHeight();
+            int[] px = new int[w * h];
+            bmp.getPixels(px, 0, w, 0, 0, w, h);
+            StringBuilder zhS = new StringBuilder(), jaS = new StringBuilder();
+            int tried = 0;
+            for (BubbleFinder.Candidate c : BubbleFinder.find(px, w, h, Collections.emptyList(), 12)) {
+                if (tried >= 4) break;
+                Vro vz = readVertical(px, w, h, c.region, c.meanLuma, ScriptDetector.ZH);
+                if (vz == null) continue;
+                tried++;
+                zhS.append(vz.text);
+                Vro vj = readVertical(px, w, h, c.region, c.meanLuma, ScriptDetector.JA);
+                if (vj != null) jaS.append(vj.text);
+            }
+            String vp = ScriptDetector.pickCjk(jaS.toString(), "", zhS.toString());
+            if (vp == null && ScriptDetector.cjkChars(zhS.toString()) >= 4) vp = ScriptDetector.ZH;
+            if (vp != null) {
+                res.script = vp;
+                res.lang = ScriptDetector.langForScript(vp);
+                res.langConf = 0.8f;
+                res.lines.addAll(ScriptDetector.JA.equals(vp) ? jl : zl);
+                synchronized (this) {
+                    lockedScript = vp;
+                    lockedLang = res.lang;
+                }
+                return res;
+            }
+            // Sayfada CJK izi var ama karar yok: Latin çöpünü çevirme
+            if (ScriptDetector.cjkChars(joinAll(jl) + joinAll(zl) + joinAll(kl)) >= 3) {
+                res.script = null;
+                res.lang = null;
+                return res;
+            }
         }
         // Karar verilemedi (yazısız sayfa veya çok az yazı): Latin sonucu kullan, kilitleme
         res.script = ScriptDetector.LATIN;

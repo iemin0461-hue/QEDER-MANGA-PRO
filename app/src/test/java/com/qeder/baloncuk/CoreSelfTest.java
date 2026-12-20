@@ -9,6 +9,7 @@ import com.qeder.baloncuk.core.Sfx;
 import com.qeder.baloncuk.core.SliceFinder;
 import com.qeder.baloncuk.core.TextLine;
 import com.qeder.baloncuk.core.TextNormalizer;
+import com.qeder.baloncuk.core.VerticalText;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -125,6 +126,11 @@ public final class CoreSelfTest {
         eq(ScriptDetector.KO, ScriptDetector.pickCjk("イロ", "안녕하세요 오늘은 날씨가 좋네요", ""), "Korece seçilir");
         eq(ScriptDetector.ZH, ScriptDetector.pickCjk("我们今天", "", "我们今天去哪里吃饭呢"), "Çince seçilir");
         eq(null, ScriptDetector.pickCjk("", "", ""), "boş sayfada karar yok");
+        // Kullanıcının sayfası: dikey Çince; Japonca tanıyıcı 么'yu ム diye okusa bile Çince seçilmeli
+        eq(ScriptDetector.ZH, ScriptDetector.pickCjk("秋穗这家伙很糟糕啊ム为什ム班里的", "", "秋穗这家伙很糟糕啊为什么班里的"), "dikey Çince sayfa Çince seçilir");
+        eq(ScriptDetector.ZH, ScriptDetector.pickCjk("所以呢而且这个人还", "", "所以呢而且这个人还"), "Çince işaret karakterleri");
+        eq(ScriptDetector.JA, ScriptDetector.pickCjk("秋穂のやつ、ヤバいんだよ！", "", "秋穂的家伙"), "hiraganalı metin Japonca");
+        eq(ScriptDetector.JA, ScriptDetector.pickCjk("何で急にクラスの陽キャが私に…", "", "何急陽私"), "Japonca kanji + kana");
         eq("ja", ScriptDetector.langForScript(ScriptDetector.JA), "alfabe->dil");
         eq(ScriptDetector.KO, ScriptDetector.scriptForLang("ko"), "dil->alfabe");
         eq(ScriptDetector.LATIN, ScriptDetector.scriptForLang("es"), "İspanyolca Latin");
@@ -335,6 +341,7 @@ public final class CoreSelfTest {
         check(cs.size() <= 3, "derin tarama çizimde boş aday üretmez: " + cs.size());
 
         edgeCaseTests();
+        verticalTests();
     }
 
     /** Gerçek sayfalarda görülen zor durumlar. */
@@ -383,6 +390,59 @@ public final class CoreSelfTest {
         List<Bubble> b3 = BubbleDetector.detect(p3, 400, 200, l3, true);
         check(b3.size() == 1 && !b3.get(0).closed, "beyaz zeminde kenarsız yazı açık");
         check(b3.get(0).layout.w() > 104 * 1.3, "açık yazıya yer açıldı: " + b3.get(0).layout);
+    }
+
+    /** Dikey CJK: iki sütun x 4 karakter (karakter benzeri çizgi desenleri) */
+    static void verticalTests() {
+        final int WHITE = 0xFFFFFFFF, BLACK = 0xFF000000;
+        int w = 240, h = 260;
+        int[] px = new int[w * h];
+        Arrays.fill(px, WHITE);
+        Random rnd = new Random(11);
+        int cs = 30, gapY = 6;
+        int[] colX = {150, 108}; // sağdaki sütun önce okunur
+        for (int c = 0; c < 2; c++) {
+            for (int k = 0; k < 4; k++) {
+                int x0 = colX[c], y0 = 40 + k * (cs + gapY);
+                // her karaktere yatay + dikey vuruşlar
+                for (int sTk = 0; sTk < 3 + rnd.nextInt(3); sTk++) {
+                    int yy = y0 + 3 + rnd.nextInt(cs - 6);
+                    for (int x = x0 + 2; x < x0 + cs - 2; x++) for (int t = 0; t < 3; t++) px[(yy + t) * w + x] = BLACK;
+                }
+                for (int sTk = 0; sTk < 2; sTk++) {
+                    int xx = x0 + 4 + rnd.nextInt(cs - 8);
+                    for (int y = y0 + 1; y < y0 + cs - 1; y++) for (int t = 0; t < 3; t++) px[y * w + xx + t] = BLACK;
+                }
+            }
+        }
+        List<VerticalText.Column> cols = VerticalText.columns(px, w, h, new IRect(20, 10, 220, 250), 255);
+        check(cols != null, "dikey yazı algılandı");
+        eq(2, cols.size(), "iki sütun");
+        check(cols.get(0).box.l > cols.get(1).box.l, "sağdaki sütun önce");
+        eq(4, cols.get(0).cells.size(), "sağ sütunda 4 karakter");
+        eq(4, cols.get(1).cells.size(), "sol sütunda 4 karakter");
+        check(VerticalText.textScore(cols) >= 0.6, "yazı skoru yüksek: " + VerticalText.textScore(cols));
+        VerticalText.Strip st = VerticalText.strip(px, w, cols, WHITE);
+        check(st.w > st.h * 3, "yatay satır üretildi: " + st.w + "x" + st.h);
+        int dark = 0;
+        for (int v : st.px) if (BubbleDetector.luma(v) < 128) dark++;
+        check(dark > 200, "satırda karakter mürekkebi var");
+
+        // Yatay yazı dikey sayılmamalı
+        int[] hp = new int[w * h];
+        Arrays.fill(hp, WHITE);
+        for (int k = 0; k < 6; k++) for (int x = 30 + k * 32; x < 30 + k * 32 + 26; x++) for (int y = 110; y < 136; y += 6) for (int t = 0; t < 3; t++) hp[(y + t) * w + x] = BLACK;
+        check(VerticalText.columns(hp, w, h, new IRect(10, 60, 230, 200), 255) == null, "yatay satır dikey sayılmaz");
+
+        // Yüz benzeri bölge (iri koyu lekeler): skor düşük olmalı
+        int[] fp = new int[w * h];
+        Arrays.fill(fp, WHITE);
+        for (int y = 60; y < 200; y++) for (int x = 90; x < 150; x++) {
+            double d1 = Math.hypot(x - 105, y - 90), d2 = Math.hypot(x - 135, y - 90);
+            if (d1 < 10 || d2 < 10 || (y > 160 && y < 168 && x > 105 && x < 135)) fp[y * w + x] = BLACK;
+        }
+        List<VerticalText.Column> fc = VerticalText.columns(fp, w, h, new IRect(60, 40, 180, 220), 255);
+        check(fc == null || VerticalText.textScore(fc) < 0.6, "yüz benzeri bölge yazı sayılmaz");
     }
 
     static void ellipse2(int[] px, int W, int H, int cx, int cy, int rx, int ry, int border, int fill, int outline) {

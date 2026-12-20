@@ -154,11 +154,11 @@ final class Library {
     // ---------------- Bölüm dili hafızası ----------------
 
     void saveLang(String chapterKey, String script, String lang) {
-        sp.edit().putString("lang_" + chapterKey, script + "|" + (lang == null ? "" : lang)).apply();
+        sp.edit().putString("lang2_" + chapterKey, script + "|" + (lang == null ? "" : lang)).apply();
     }
 
     String[] loadLang(String chapterKey) {
-        String v = sp.getString("lang_" + chapterKey, null);
+        String v = sp.getString("lang2_" + chapterKey, null);
         if (v == null) return null;
         int i = v.indexOf('|');
         if (i <= 0) return null;
@@ -167,6 +167,6 @@ final class Library {
     }
 
     void clearLang(String chapterKey) {
-        sp.edit().remove("lang_" + chapterKey).apply();
+        sp.edit().remove("lang2_" + chapterKey).apply();
     }
 }

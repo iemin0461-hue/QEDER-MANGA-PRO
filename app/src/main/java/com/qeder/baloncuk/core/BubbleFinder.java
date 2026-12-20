@@ -30,7 +30,7 @@ public final class BubbleFinder {
     public static List<Candidate> find(int[] px, int w, int h, List<IRect> known, int maxOut) {
         List<Candidate> out = new ArrayList<>();
         if (w < 32 || h < 32) return out;
-        int s = Math.max(1, (int) Math.ceil(Math.max(w, h) / 1100.0));
+        int s = Math.max(1, (int) Math.ceil(Math.max(w, h) / 1600.0));
         int sw = w / s, sh = h / s;
         int n = sw * sh;
         int[] l = new int[n];
@@ -53,20 +53,9 @@ public final class BubbleFinder {
                 if (y + 1 < sh && Math.abs(v - l[i + sw]) > 30) { edge[i] = 1; edge[i + sw] = 1; }
             }
         }
-        byte[] bar = new byte[n];
-        for (int y = 0; y < sh; y++) {
-            for (int x = 0; x < sw; x++) {
-                if (edge[y * sw + x] == 0) continue;
-                for (int dy = -1; dy <= 1; dy++) {
-                    int yy = y + dy;
-                    if (yy < 0 || yy >= sh) continue;
-                    for (int dx = -1; dx <= 1; dx++) {
-                        int xx = x + dx;
-                        if (xx >= 0 && xx < sw) bar[yy * sw + xx] = 1;
-                    }
-                }
-            }
-        }
+        // Kenar pikselleri duvar (genişletme yok): sık dikey sütunlar arasındaki ince boşluklar açık kalsın,
+        // yoksa balonun içi parçalanıp balon hiç bulunamıyor
+        byte[] bar = edge;
         // Bilinen yazılar (küçük ölçek)
         List<IRect> knownS = new ArrayList<>();
         if (known != null) for (IRect k : known) knownS.add(new IRect(k.l / s, k.t / s, (k.r + s - 1) / s, (k.b + s - 1) / s));
@@ -169,10 +158,11 @@ public final class BubbleFinder {
         int tMinX = bw, tMinY = bh, tMaxX = -1, tMaxY = -1;
         for (int i = 0; i < m; i++) {
             if (mk[i] != 0) continue;
-            mk[i] = 3;
+            mk[i] = 5; // delik ama mürekkep değil (kenar yumuşatması vb.)
             holePx++;
             int x = i % bw, y = i / bw;
             if (Math.abs(l[(minY + y) * sw + minX + x] - meanL) >= 60) {
+                mk[i] = 3; // mürekkep: bileşen sayımında yalnız bunlar (karakterler birbirine kenar pikseliyle bağlanmasın)
                 ink++;
                 if (x < tMinX) tMinX = x;
                 if (x > tMaxX) tMaxX = x;

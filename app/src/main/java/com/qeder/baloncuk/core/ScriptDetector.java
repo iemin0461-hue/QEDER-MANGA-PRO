@@ -56,11 +56,32 @@ public final class ScriptDetector {
     public static String pickCjk(String jaText, String koText, String zhText) {
         Counts ja = count(jaText), ko = count(koText), zh = count(zhText);
         if (ko.hangul >= 6 && ko.hangul >= ja.kana() * 1.5 && ko.hangul * 2 >= ko.letters) return KO;
+        // Çince/Japonca ayrımı: Çincede hiragana yoktur; Japonca 这们么吗呢说还… kullanmaz
+        String both = (zhText == null ? "" : zhText) + (jaText == null ? "" : jaText);
+        int zm = zhMarkers(both);
+        if (zm >= 2 && ja.hira < 2 && zm >= ja.hira) return ZH;
+        if (ja.hira >= 2 && ja.hira * 2 >= zm) return JA;
         if (ja.kana() >= 4 && (ja.kana() + ja.han) * 2 >= ja.letters) return JA;
         if (zh.han >= 6 && ja.kana() < 3 && zh.han * 2 >= zh.letters) return ZH;
         if (ja.han >= 6 && ja.han * 2 >= ja.letters) return JA;
         if (ko.hangul >= 4) return KO;
         return null;
+    }
+
+    private static final String ZH_ONLY = "这们么吗呢吧说没还个哪啊呀嘛咱俩谁给让对样该怎为过儿";
+
+    /** Japoncada hiç kullanılmayan, Çincede çok sık geçen karakter sayısı. */
+    public static int zhMarkers(String s) {
+        if (s == null) return 0;
+        int n = 0;
+        for (int i = 0; i < s.length(); i++) if (ZH_ONLY.indexOf(s.charAt(i)) >= 0) n++;
+        return n;
+    }
+
+    /** CJK karakter sayısı (Han + kana + Hangul). */
+    public static int cjkChars(String s) {
+        Counts c = count(s);
+        return c.han + c.kana() + c.hangul;
     }
 
     /** Latin tanıyıcının çıktısı gerçek bir Latin metni gibi mi (yeterli harf, sesli harf oranı makul). */

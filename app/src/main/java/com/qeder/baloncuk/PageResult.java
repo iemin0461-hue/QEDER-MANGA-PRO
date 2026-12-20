@@ -67,7 +67,7 @@ final class PageResult {
             JSONArray ls = new JSONArray();
             for (TextLine t : b.lines) {
                 JSONObject lj = new JSONObject();
-                lj.put("b", rect(t.box)).put("t", t.text).put("k", t.block).put("v", t.vertical);
+                lj.put("b", rect(t.box)).put("t", t.text).put("k", t.block).put("v", t.vertical).put("bh", t.bgHint);
                 ls.put(lj);
             }
             j.put("lines", ls);
@@ -104,6 +104,7 @@ final class PageResult {
                 JSONObject lj = ls.getJSONObject(k);
                 TextLine t = new TextLine(rect(lj.getJSONArray("b")), lj.optString("t", ""), lj.optInt("k", -1));
                 t.vertical = lj.optBoolean("v", false);
+                t.bgHint = lj.optInt("bh", -1);
                 b.lines.add(t);
             }
             b.textBox = rect(j.getJSONArray("tb"));

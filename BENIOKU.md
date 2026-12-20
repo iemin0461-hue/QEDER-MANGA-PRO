@@ -31,6 +31,10 @@ yazıyı silip Türkçesini balonun içine yazar. OCR ve çeviri **telefonun iç
 - **v1.3:** balonda okunmamış kelime kalırsa balonu büyütüp yeniden okur; manga İngilizcesi temizliği
   (W-what, Noooo, gonna, goin'); internet çevirisinde tekrar deneme, çevrilmeden dönen metni diğer motora devretme,
   eksik kalan çevirileri sonra tamamlama; balon kartında "🔄 Yeniden oku"
+- **v1.4 — dikey Çince/Japonca:** dikey sütunlardaki karakterler tek tek kesilip yatay satıra dizilir ve öyle okunur
+  (telefon OCR'ı dikey yazıyı okuyamıyordu). Çince/Japonca ayrımı (hiragana ve Çinceye özgü karakterler),
+  yüz/çizim gibi yazı olmayan bölgeleri OCR'dan önce eleme, beyaz hâreli balonsuz yazıda temiz silme,
+  yan yana sütunları tek cümle yapma; dil kararsızsa Latin çöpünü çevirmeme
 - **🩺 Tanı (v1.1):** ⋮ menüsünde veya durum yazısına dokununca; dil, model durumu, motor, OCR/balon sayıları ve hata sebebi
 - Arka planda önden çeviri, "tüm bölümü çevir", çeviriler kaydedilir (tekrar açınca anında gelir)
 
@@ -49,5 +53,5 @@ Kaynak bu depoda `baloncuk-manga` dalındadır; her gönderimde GitHub Actions A
 - RAR/CBR arşivleri desteklenmez (ZIP/CBZ/PDF/resim olmalı).
 - Cihaz içi çeviri İngilizce dışındaki dillerde İngilizce üzerinden yapılır; Japonca/Korece kalitesi orta seviyededir.
   Daha doğal çeviri için Ayarlar → Çeviri motoru → Gemini.
-- Dikey Japonca yazı tanıma ML Kit'in yeteneğiyle sınırlıdır; kaçan balonlar için ✂ Bölge kullan.
+- Dikey yazı v1.4'te karakterleri yatay dizerek okunuyor; çizim/doku üstündeki bazı hâreli yazılar hâlâ kaçabilir (✂ Bölge).
 - Her dil modeli ilk kullanımda bir kez (~30 MB) iner; sonrası internetsiz.

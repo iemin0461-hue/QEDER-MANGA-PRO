@@ -80,6 +80,7 @@ public final class BubbleDetector {
             if (!c.equals(tl.box)) {
                 TextLine k = new TextLine(c, tl.text, tl.block);
                 k.vertical = tl.vertical;
+                k.bgHint = tl.bgHint;
                 tl = k;
             }
             lines.add(tl);
@@ -421,6 +422,7 @@ public final class BubbleDetector {
             acc += hist[v];
             if (acc * 2 >= cnt) { bgL = v; break; }
         }
+        if (li.line.bgHint >= 0) bgL = li.line.bgHint; // hâreli yazı: halka dokuya denk gelir, ipucu doğrudur
         long rs = 0, gs = 0, bs = 0;
         int nc = 0;
         for (int x = ring.l; x < ring.r; x++) {
@@ -439,7 +441,7 @@ public final class BubbleDetector {
                 }
             }
         }
-        int bg = nc == 0 ? (0xFF000000 | (bgL << 16) | (bgL << 8) | bgL)
+        int bg = nc == 0 || li.line.bgHint >= 0 ? (0xFF000000 | (bgL << 16) | (bgL << 8) | bgL)
                 : (0xFF000000 | ((int) (rs / nc) << 16) | ((int) (gs / nc) << 8) | (int) (bs / nc));
 
         // Yazı rengi: zeminden en uzak %25'lik dilimin ortalaması

@@ -8,6 +8,8 @@ public final class TextLine {
     public final int block;
     /** Dikey yazı (Japonca/Çince sütun). Yalnızca CJK alfabelerinde işaretlenir. */
     public boolean vertical;
+    /** Zemin parlaklığı biliniyorsa (ör. beyaz hâreli yazı) tahmin yerine bu kullanılır; -1 = bilinmiyor. */
+    public int bgHint = -1;
 
     public TextLine(IRect box, String text, int block) {
         this.box = box;
