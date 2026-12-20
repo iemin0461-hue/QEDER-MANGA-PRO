@@ -69,14 +69,12 @@ final class Chapter implements Closeable {
                     pages.add(p);
                     continue;
                 }
-                byte[] b = src.read(i);
-                BitmapFactory.Options o = new BitmapFactory.Options();
-                o.inJustDecodeBounds = true;
-                BitmapFactory.decodeByteArray(b, 0, b.length, o);
-                int w = o.outWidth, h = o.outHeight;
-                if (w <= 0 || h <= 0) continue; // bozuk/desteklenmeyen resim
+                // Yalnız resim başlığını oku (hızlı); uzun şeritler için tamamı gerekir
+                int[] bd = src.bounds(i);
+                if (bd == null) continue; // bozuk/desteklenmeyen resim
+                int w = bd[0], h = bd[1];
                 if (h > w * 2.2f) {
-                    addSlices(pages, i, b, w, h);
+                    addSlices(pages, i, src.read(i), w, h);
                 } else if (splitSpreads && w > h * 1.15f) {
                     Rect left = new Rect(0, 0, w / 2, h), right = new Rect(w / 2, 0, w, h);
                     pages.add(page(i, w, h, rtl ? right : left));

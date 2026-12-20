@@ -21,20 +21,13 @@ public final class TextNormalizer {
         int vert = 0;
         for (TextLine t : ls) if (t.vertical) vert++;
         boolean vertical = vert * 2 > ls.size();
+        // Geçişli (tutarlı) sıralama: önce tek anahtar, sonra aynı sıra/sütundaki parçaları düzelt
         if (vertical) {
-            ls.sort((a, b) -> {
-                int d = Integer.compare(b.box.cx(), a.box.cx());
-                if (Math.abs(a.box.cx() - b.box.cx()) < Math.min(a.box.w(), b.box.w()) / 2) {
-                    d = Integer.compare(a.box.t, b.box.t);
-                }
-                return d;
-            });
+            ls.sort((a, b) -> Integer.compare(b.box.cx(), a.box.cx()));
+            ls = regroup(ls, true);
         } else {
-            ls.sort((a, b) -> {
-                int ra = a.box.t / Math.max(1, a.size() / 2), rb = b.box.t / Math.max(1, b.size() / 2);
-                if (ra != rb) return Integer.compare(a.box.t, b.box.t);
-                return Integer.compare(a.box.l, b.box.l);
-            });
+            ls.sort((a, b) -> Integer.compare(a.box.cy(), b.box.cy()));
+            ls = regroup(ls, false);
         }
         boolean cjkNoSpace = ScriptDetector.JA.equals(script) || ScriptDetector.ZH.equals(script);
         StringBuilder sb = new StringBuilder();
@@ -62,6 +55,38 @@ public final class TextNormalizer {
             }
         }
         return cleanup(sb.toString());
+    }
+
+    /**
+     * Ardışık ve birbiriyle büyük ölçüde örtüşen satırları (aynı sıra / aynı sütun) gruplayıp
+     * grup içini okuma yönüne göre sıralar: yatayda soldan sağa, dikeyde yukarıdan aşağı.
+     */
+    private static List<TextLine> regroup(List<TextLine> sorted, boolean vertical) {
+        List<TextLine> out = new ArrayList<>();
+        int i = 0;
+        while (i < sorted.size()) {
+            List<TextLine> g = new ArrayList<>();
+            g.add(sorted.get(i));
+            int j = i + 1;
+            while (j < sorted.size()) {
+                TextLine a = g.get(0), b = sorted.get(j);
+                int ov = vertical
+                        ? Math.min(a.box.r, b.box.r) - Math.max(a.box.l, b.box.l)
+                        : Math.min(a.box.b, b.box.b) - Math.max(a.box.t, b.box.t);
+                int minDim = vertical ? Math.min(a.box.w(), b.box.w()) : Math.min(a.box.h(), b.box.h());
+                if (ov * 2 >= minDim) {
+                    g.add(b);
+                    j++;
+                } else {
+                    break;
+                }
+            }
+            if (vertical) g.sort((a, b) -> Integer.compare(a.box.t, b.box.t));
+            else g.sort((a, b) -> Integer.compare(a.box.l, b.box.l));
+            out.addAll(g);
+            i = j;
+        }
+        return out;
     }
 
     /** Boşluk ve noktalama temizliği. */

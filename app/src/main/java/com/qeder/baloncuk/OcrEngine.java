@@ -174,6 +174,12 @@ final class OcrEngine implements Closeable {
         List<TextLine> lat = recognize(bmp, ScriptDetector.LATIN);
         String latText = TextNormalizer.fixCaps(joinAll(lat), null);
         String[] id = ScriptDetector.latinLooksReal(latText) ? identify(latText, true) : null;
+        List<TextLine> jl = null;
+        if (id != null && Float.parseFloat(id[1]) >= 0.5f && ScriptDetector.count(latText).latin < 40) {
+            // Az yazılı sayfada Latin tanıyıcı Japonca'yı da "dil gibi" okuyabilir: kana ile doğrula
+            jl = recognize(bmp, ScriptDetector.JA);
+            if (ScriptDetector.count(joinAll(jl)).kana() >= 4) id = null;
+        }
         if (id != null && Float.parseFloat(id[1]) >= 0.5f) {
             res.script = ScriptDetector.LATIN;
             res.lines.addAll(lat);
@@ -186,7 +192,7 @@ final class OcrEngine implements Closeable {
             voteLatin(res);
             return res;
         }
-        List<TextLine> jl = recognize(bmp, ScriptDetector.JA);
+        if (jl == null) jl = recognize(bmp, ScriptDetector.JA);
         List<TextLine> kl = recognize(bmp, ScriptDetector.KO);
         List<TextLine> zl = recognize(bmp, ScriptDetector.ZH);
         String pick = ScriptDetector.pickCjk(joinAll(jl), joinAll(kl), joinAll(zl));

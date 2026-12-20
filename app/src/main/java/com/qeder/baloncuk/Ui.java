@@ -105,6 +105,23 @@ final class Ui {
         return v;
     }
 
+    interface InsetsListener {
+        void on(int top, int bottom);
+    }
+
+    /**
+     * Sistem çubuklarının (durum/gezinme) kapladığı alanı bildirir. Android 15'te uygulamalar
+     * kenardan kenara çizildiği için düğmelerin çubukların altında kalmaması gerekir.
+     */
+    @SuppressWarnings("deprecation")
+    static void onInsets(View root, InsetsListener l) {
+        root.setOnApplyWindowInsetsListener((v, ins) -> {
+            l.on(ins.getSystemWindowInsetTop(), ins.getSystemWindowInsetBottom());
+            return ins;
+        });
+        root.requestApplyInsets();
+    }
+
     static String langName(String tag) {
         if (tag == null) return "?";
         switch (tag) {

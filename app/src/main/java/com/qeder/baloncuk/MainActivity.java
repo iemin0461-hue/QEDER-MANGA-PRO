@@ -76,6 +76,7 @@ public final class MainActivity extends Activity {
             if (i >= 0 && i < rows.size()) onRow(rows.get(i));
         });
         setContentView(list);
+        Ui.onInsets(list, (top, bottom) -> list.setPadding(Ui.dp(this, 14), top, Ui.dp(this, 14), bottom + Ui.dp(this, 28)));
 
         String t = prefs.str("tree", null);
         if (t != null) {
@@ -95,7 +96,7 @@ public final class MainActivity extends Activity {
 
     private View header() {
         LinearLayout h = Ui.col(this);
-        h.setPadding(Ui.dp(this, 4), Ui.dp(this, 36), Ui.dp(this, 4), Ui.dp(this, 8));
+        h.setPadding(Ui.dp(this, 4), Ui.dp(this, 18), Ui.dp(this, 4), Ui.dp(this, 8));
         TextView title = Ui.text(this, "Baloncuk", 30, Ui.ACCENT, true);
         h.addView(title);
         h.addView(Ui.text(this, "Manga • manhwa • manhua okuyucu — dil ve balon algılama, Türkçe çeviri", 13, Ui.MUTED, false));

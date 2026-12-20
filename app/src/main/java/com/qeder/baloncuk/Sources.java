@@ -59,6 +59,22 @@ final class Sources {
 
         boolean pdf() { return false; }
 
+        /** Resmin boyutu; yalnız başlığı okur (tüm dosyayı değil). Çözülemezse null. */
+        int[] bounds(int i) throws IOException {
+            try (InputStream in = stream(i)) {
+                if (in == null) return null;
+                android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                android.graphics.BitmapFactory.decodeStream(in, null, o);
+                return o.outWidth > 0 && o.outHeight > 0 ? new int[]{o.outWidth, o.outHeight} : null;
+            }
+        }
+
+        /** Resim akışı (bounds için). */
+        InputStream stream(int i) throws IOException {
+            return new java.io.ByteArrayInputStream(read(i));
+        }
+
         /** PDF sayfasının boyutu (nokta). */
         int[] pdfSize(int i) { return null; }
 
@@ -86,6 +102,11 @@ final class Sources {
                 if (in == null) throw new IOException("Dosya açılamadı");
                 return readAll(in);
             }
+        }
+
+        @Override
+        InputStream stream(int i) throws IOException {
+            return cr.openInputStream(uris.get(i));
         }
     }
 
@@ -141,6 +162,16 @@ final class Sources {
             try (InputStream in = zip.getInputStream(entries.get(i))) {
                 return readAll(in);
             }
+        }
+
+        @Override
+        synchronized int[] bounds(int i) throws IOException {
+            return super.bounds(i);
+        }
+
+        @Override
+        InputStream stream(int i) throws IOException {
+            return zip.getInputStream(entries.get(i));
         }
 
         @Override

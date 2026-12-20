@@ -246,6 +246,14 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
 
         setContentView(root);
         updateChips();
+        final int base = Ui.dp(this, 10);
+        Ui.onInsets(root, (top, bottom) -> {
+            topBar.setPadding(base, Math.max(top, Ui.dp(this, 16)) + Ui.dp(this, 4), base, base);
+            bottomBar.setPadding(base, base, base, bottom + Ui.dp(this, 12));
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) card.getLayoutParams();
+            lp.bottomMargin = bottom + Ui.dp(this, 20);
+            card.setLayoutParams(lp);
+        });
     }
 
     private void updateChips() {

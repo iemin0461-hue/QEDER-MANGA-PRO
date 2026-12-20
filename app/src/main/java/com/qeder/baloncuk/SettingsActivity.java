@@ -52,6 +52,7 @@ public final class SettingsActivity extends Activity {
         box.setPadding(p, Ui.dp(this, 32), p, Ui.dp(this, 40));
         sv.addView(box);
         setContentView(sv);
+        Ui.onInsets(sv, (top, bottom) -> box.setPadding(p, top + Ui.dp(this, 16), p, bottom + Ui.dp(this, 40)));
 
         LinearLayout head = Ui.row(this);
         head.addView(Ui.chip(this, "←", v -> finish()));
