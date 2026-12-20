@@ -9,6 +9,8 @@ import com.google.mlkit.nl.translate.Translation;
 import com.google.mlkit.nl.translate.Translator;
 import com.google.mlkit.nl.translate.TranslatorOptions;
 
+import com.qeder.baloncuk.core.TextNormalizer;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -67,7 +69,8 @@ final class TranslatorEngine implements Closeable {
             return size() > 1500;
         }
     };
-    private final ExecutorService net = Executors.newFixedThreadPool(3);
+    private final ExecutorService net = Executors.newFixedThreadPool(2);
+    private volatile boolean quotaHit;
     volatile String lastError;
     volatile String lastModelError;
     volatile String lastGeminiError;
@@ -225,41 +228,74 @@ final class TranslatorEngine implements Closeable {
             lastEngine = out.engine;
             return out;
         }
-        // Otomatik
+        // Otomatik: cihaz içi hazırsa onu kullan; eksik/çevrilmemiş kalanları internete, o da olmazsa modele bırak
+        List<String> res = null;
+        String used = null;
         if (isReady(src)) {
             try {
-                out.texts.addAll(mlkitAll(texts, src));
-                out.engine = E_MLKIT;
-                lastEngine = out.engine;
+                res = mlkitAll(texts, src);
+                used = E_MLKIT;
                 lastError = null;
-                return out;
             } catch (Exception e) {
                 lastError = "Cihaz içi: " + PageWorker.describe(e);
             }
         } else {
             startDownload(srcTag, p.wifiOnly());
         }
-        try {
-            out.texts.addAll(online(texts, srcTag, p));
-            out.engine = E_ONLINE;
-            lastEngine = out.engine;
-            return out;
-        } catch (Exception e) {
-            String onlineErr = PageWorker.describe(e);
-            lastError = "İnternet çevirisi: " + onlineErr;
-            // Model inmek üzereyse kısa süre bekle
+        List<Integer> missing = missing(texts, res);
+        String onlineErr = null;
+        if (!missing.isEmpty() && !quotaHit) {
+            try {
+                List<String> sub = new ArrayList<>();
+                for (int i : missing) sub.add(texts.get(i));
+                List<String> on = online(sub, srcTag, p);
+                if (res == null) {
+                    res = new ArrayList<>();
+                    for (int i = 0; i < texts.size(); i++) res.add(null);
+                }
+                int filled = 0;
+                for (int k = 0; k < missing.size(); k++) {
+                    String t = on.get(k);
+                    if (t == null || TextNormalizer.untranslated(sub.get(k), t)) continue;
+                    res.set(missing.get(k), t);
+                    filled++;
+                }
+                if (filled > 0) used = used == null ? E_ONLINE : used + " + " + E_ONLINE;
+            } catch (Exception e) {
+                onlineErr = PageWorker.describe(e);
+                lastError = "İnternet çevirisi: " + onlineErr;
+            }
+        }
+        if (res == null || missing(texts, res).size() == texts.size()) {
+            // Hiçbiri çevrilemedi: model inmek üzereyse kısa süre bekle
             long t0 = System.currentTimeMillis();
             while (isDownloading(src) && System.currentTimeMillis() - t0 < 90_000L) Thread.sleep(1500);
             if (isReady(src)) {
-                out.texts.addAll(mlkitAll(texts, src));
-                out.engine = E_MLKIT;
-                lastEngine = out.engine;
-                return out;
+                res = mlkitAll(texts, src);
+                used = E_MLKIT;
+            } else {
+                String model = lastModelError != null ? "cihaz içi model inmedi (" + lastModelError + ")"
+                        : isDownloading(src) ? "cihaz içi model hâlâ iniyor" : "cihaz içi model yok";
+                throw new Exception("Çevrilemedi: " + model + "; internet çevirisi de başarısız ("
+                        + (onlineErr == null ? (quotaHit ? "günlük kota doldu" : "sonuç boş") : onlineErr) + ")");
             }
-            String model = lastModelError != null ? "cihaz içi model inmedi (" + lastModelError + ")"
-                    : isDownloading(src) ? "cihaz içi model hâlâ iniyor" : "cihaz içi model yok";
-            throw new Exception("Çevrilemedi: " + model + "; internet çevirisi de başarısız (" + onlineErr + ")");
         }
+        out.texts.addAll(res);
+        out.engine = used;
+        lastEngine = used;
+        return out;
+    }
+
+    /** Çevrilmemiş (null ya da kaynakla aynı) öğelerin sırası. */
+    private static List<Integer> missing(List<String> texts, List<String> res) {
+        List<Integer> m = new ArrayList<>();
+        for (int i = 0; i < texts.size(); i++) {
+            String src = texts.get(i);
+            if (src == null || src.trim().isEmpty()) continue;
+            String t = res == null ? null : res.get(i);
+            if (t == null || t.trim().isEmpty() || TextNormalizer.untranslated(src, t)) m.add(i);
+        }
+        return m;
     }
 
     private List<String> mlkitAll(List<String> texts, String src) throws Exception {
@@ -304,9 +340,23 @@ final class TranslatorEngine implements Closeable {
                 String key = "o|" + srcTag + "|" + s;
                 String hit = cached(key);
                 if (hit != null) return hit;
-                String r = myMemoryLong(s, srcTag, email);
-                if (r != null) remember(key, r);
-                return r;
+                Exception last = null;
+                for (int attempt = 0; attempt < 3; attempt++) {
+                    if (quotaHit) break;
+                    try {
+                        String r = myMemoryLong(s, srcTag, email);
+                        if (r != null) remember(key, r);
+                        return r;
+                    } catch (QuotaException q) {
+                        quotaHit = true;
+                        throw q;
+                    } catch (Exception e) {
+                        last = e;
+                        Thread.sleep(600L * (attempt + 1)); // hız sınırı: biraz bekleyip tekrar
+                    }
+                }
+                if (last != null) throw last;
+                return null;
             }));
         }
         List<String> out = new ArrayList<>();
@@ -314,9 +364,12 @@ final class TranslatorEngine implements Closeable {
         int ok = 0;
         for (Future<String> f : fs) {
             try {
-                String r = f.get(40, TimeUnit.SECONDS);
+                String r = f.get(60, TimeUnit.SECONDS);
                 out.add(r);
                 if (r != null) ok++;
+            } catch (java.util.concurrent.ExecutionException e) {
+                out.add(null);
+                if (first == null) first = e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
             } catch (Exception e) {
                 out.add(null);
                 if (first == null) first = e;
@@ -324,6 +377,10 @@ final class TranslatorEngine implements Closeable {
         }
         if (ok == 0 && first != null) throw first;
         return out;
+    }
+
+    static final class QuotaException extends Exception {
+        QuotaException(String m) { super(m); }
     }
 
     /** 500 bayt sınırı için uzun metni cümlelerden böler. */
@@ -360,7 +417,7 @@ final class TranslatorEngine implements Closeable {
             st = Integer.parseInt(String.valueOf(r.opt("responseStatus")));
         } catch (Exception ignored) { }
         if (r.optBoolean("quotaFinished", false) || t.startsWith("MYMEMORY WARNING")) {
-            throw new Exception("internet çevirisinin günlük ücretsiz kotası doldu (Ayarlar'a e-posta yazarsan kota 10 katına çıkar)");
+            throw new QuotaException("internet çevirisinin günlük ücretsiz kotası doldu (Ayarlar'a e-posta yazarsan kota 10 katına çıkar)");
         }
         if (st != 200 || t.isEmpty()) throw new Exception("MyMemory " + st + ": " + r.optString("responseDetails", ""));
         return unescape(t);

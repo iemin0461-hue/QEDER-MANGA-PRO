@@ -339,6 +339,35 @@ public final class BubbleDetector {
         return m;
     }
 
+    /**
+     * Kapalı balonun içinde, OCR satırlarının dışında kalan "mürekkep" (yazı rengindeki piksel) oranı.
+     * Yüksekse OCR balondaki bazı kelimeleri kaçırmıştır; balon büyütülüp yeniden okunmalı.
+     */
+    public static double uncoveredInk(int[] px, int w, int h, Bubble b) {
+        if (!b.closed || b.region == null) return 0;
+        IRect in = b.region.clamp(w, h);
+        int pad = Math.max(2, (int) (b.lineSize * 0.25));
+        double cx = (in.l + in.r) / 2.0, cy = (in.t + in.b) / 2.0;
+        double rx = Math.max(1, in.w() / 2.0 * 0.8), ry = Math.max(1, in.h() / 2.0 * 0.8);
+        long ink = 0, outside = 0;
+        for (int y = in.t; y < in.b; y++) {
+            double ny = (y - cy) / ry;
+            for (int x = in.l; x < in.r; x++) {
+                double nx = (x - cx) / rx;
+                if (nx * nx + ny * ny > 1.0) continue; // yalnız balonun iç elipsi (kenar ve dış köşeler sayılmaz)
+                if (Math.abs(luma(px[y * w + x]) - b.bgLuma) <= TOL * 3 / 2) continue;
+                ink++;
+                boolean cov = false;
+                for (TextLine t : b.lines) {
+                    IRect bx = t.box;
+                    if (x >= bx.l - pad && x < bx.r + pad && y >= bx.t - pad && y < bx.b + pad) { cov = true; break; }
+                }
+                if (!cov) outside++;
+            }
+        }
+        return ink < 20 ? 0 : outside / (double) ink;
+    }
+
     private static int median(int[] v) {
         int[] c = v.clone();
         Arrays.sort(c);

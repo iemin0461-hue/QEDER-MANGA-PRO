@@ -55,6 +55,7 @@ final class PageWorker {
     final Compositor comp;
     private final PageResult[] results;
     private final Set<Integer> pending = new HashSet<>();
+    private final java.util.Map<Integer, Integer> retries = new java.util.HashMap<>();
     private final Object lock = new Object();
     private volatile boolean running = true;
     private volatile boolean paused = false;
@@ -238,6 +239,7 @@ final class PageWorker {
     private PageResult obtain(int i, Bitmap bmp, int gen) throws Exception {
         PageResult r = results[i];
         if (r != null && (r.w != bmp.getWidth() || r.h != bmp.getHeight())) r = null;
+        if (r != null) retryMissing(i, r);
         File f = PageResult.file(filesDir, host.chapter().key, i, sig);
         if (r == null) {
             r = PageResult.load(f);
@@ -246,6 +248,7 @@ final class PageWorker {
                 ocr.setKnownLanguage(r.script, r.lang);
                 host.onLanguage(r.script, r.lang, false);
             }
+            if (r != null) retryMissing(i, r);
         }
         if (r == null) {
             host.onStatus("Sayfa " + (i + 1) + " okunuyor…");
@@ -296,6 +299,16 @@ final class PageWorker {
                 }
             }
             bs = BubbleDetector.detect(px, w, h, lines, host.rtl());
+            // Balonda okunmamış kelime kalmış mı: kalmışsa balonu büyütüp yeniden oku
+            if (prefs.deepScan() && o.script != null) {
+                int rereads = 0;
+                for (Bubble b : bs) {
+                    if (rereads >= 12) break;
+                    if (!b.closed || BubbleDetector.uncoveredInk(px, w, h, b) < 0.2) continue;
+                    rereads++;
+                    if (rereadInto(bmp, b, o.script)) deepLines++;
+                }
+            }
         }
         PageResult r = new PageResult();
         r.engine = translateBubbles(bs, o.script, o.lang);
@@ -311,12 +324,86 @@ final class PageWorker {
         return r;
     }
 
-    /** Bölgeyi kırpıp (gerekirse büyütüp) okur, satırları sayfa koordinatına çevirir. */
+    /**
+     * Balonu kırpıp yüksek çözünürlükte yeniden okur; daha çok harf okunduysa satırları değiştirir.
+     * @return balonun satırları değiştiyse true
+     */
+    private boolean rereadInto(Bitmap bmp, Bubble b, String script) throws Exception {
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        IRect area = (b.closed ? b.region : b.textBox.expand((int) b.lineSize, (int) b.lineSize)).expand(4, 4).clamp(w, h);
+        float want = Math.max(1f, Math.min(3f, 38f / Math.max(8f, b.lineSize)));
+        List<TextLine> got = ocrCrop(bmp, area, script, want);
+        String now = OcrEngine.joinAll(got);
+        if (!ScriptDetector.plausible(now, script)) return false;
+        int oldLetters = ScriptDetector.count(OcrEngine.joinAll(b.lines)).letters;
+        int newLetters = ScriptDetector.count(now).letters;
+        if (newLetters <= oldLetters) return false;
+        IRect tb = b.textBox;
+        for (TextLine t : got) tb = tb.union(t.box);
+        b.lines.clear();
+        b.lines.addAll(got);
+        b.textBox = tb.clamp(w, h);
+        if (b.layout != null) b.layout = b.layout.union(b.textBox).intersect(b.region.expand(2, 2));
+        return true;
+    }
+
+    /** Kullanıcı isteğiyle tek balonu yeniden oku + çevir + çiz. */
+    boolean rereadBubble(int page, Bubble b) throws Exception {
+        PageResult r = results[page];
+        if (r == null) return false;
+        Bitmap bmp = host.original(page);
+        String script = r.script != null ? r.script : ScriptDetector.LATIN;
+        IRect area = (b.closed ? b.region : b.textBox.expand((int) b.lineSize, (int) b.lineSize)).expand(6, 6)
+                .clamp(bmp.getWidth(), bmp.getHeight());
+        List<TextLine> got = ocrCrop(bmp, area, script, Math.max(1.5f, Math.min(3f, 42f / Math.max(8f, b.lineSize))));
+        if (got.isEmpty()) return false;
+        IRect tb = b.textBox;
+        for (TextLine t : got) tb = tb.union(t.box);
+        b.lines.clear();
+        b.lines.addAll(got);
+        b.textBox = tb;
+        b.translated = null;
+        b.edited = false;
+        b.skip = false;
+        b.credit = false;
+        b.sfx = false;
+        List<Bubble> one = new ArrayList<>();
+        one.add(b);
+        translateBubbles(one, script, r.lang);
+        store(page, r);
+        host.onResult(page, r, comp.render(bmp, r, prefs));
+        return true;
+    }
+
+    /** Diskten gelen sonuçta çevirisi eksik kalan balonları (ör. internet hatası) yeniden çevirmeyi dener. */
+    private void retryMissing(int i, PageResult r) {
+        List<Bubble> need = new ArrayList<>();
+        for (Bubble b : r.bubbles) {
+            if (b.translated == null && !b.skip && !b.credit && !b.sfx && TextNormalizer.hasLetters(b.original)) need.add(b);
+        }
+        if (need.isEmpty()) return;
+        Integer n = retries.get(i);
+        if (n != null && n >= 2) return;
+        retries.put(i, n == null ? 1 : n + 1);
+        try {
+            translateBubbles(need, r.script != null ? r.script : ScriptDetector.LATIN, r.lang);
+            r.save(PageResult.file(filesDir, host.chapter().key, i, sig));
+        } catch (Exception ignored) { }
+    }
+
     private List<TextLine> ocrCrop(Bitmap bmp, IRect rr, String script) throws Exception {
+        return ocrCrop(bmp, rr, script, 0f);
+    }
+
+    /** Bölgeyi kırpıp (gerekirse büyütüp) okur, satırları sayfa koordinatına çevirir. */
+    private List<TextLine> ocrCrop(Bitmap bmp, IRect rr, String script, float wantUp) throws Exception {
         List<TextLine> out = new ArrayList<>();
         if (rr.w() < 8 || rr.h() < 8) return out;
         Bitmap crop = Bitmap.createBitmap(bmp, rr.l, rr.t, rr.w(), rr.h());
-        float up = Math.max(1f, Math.min(3f, 420f / Math.max(1, Math.min(rr.w(), rr.h()))));
+        float up = wantUp > 0 ? wantUp : Math.max(1f, Math.min(3f, 420f / Math.max(1, Math.min(rr.w(), rr.h()))));
+        // Bellek: büyütülmüş kırpıntı 2400 pikseli geçmesin
+        up = Math.min(up, 2400f / Math.max(rr.w(), rr.h()));
+        if (up < 1f) up = 1f;
         if (up > 1.05f) {
             Bitmap big = Bitmap.createScaledBitmap(crop, Math.round(crop.getWidth() * up), Math.round(crop.getHeight() * up), true);
             if (big != crop) crop.recycle();
@@ -361,6 +448,7 @@ final class PageWorker {
                 }
             }
             String prepared = TextNormalizer.fixCaps(b.original, lang);
+            if (lang == null || lang.startsWith("en")) prepared = TextNormalizer.prepEnglish(prepared);
             prepared = TextNormalizer.applyGlossary(prepared, g);
             texts.add(prepared);
             targets.add(b);

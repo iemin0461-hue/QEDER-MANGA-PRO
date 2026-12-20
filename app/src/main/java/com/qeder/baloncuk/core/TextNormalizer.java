@@ -221,6 +221,74 @@ public final class TextNormalizer {
         return r;
     }
 
+    // ---------------- Manga İngilizcesi -> çevrilebilir İngilizce ----------------
+
+    private static final String[][] SLANG = {
+            {"gonna", "going to"}, {"wanna", "want to"}, {"gotta", "got to"}, {"kinda", "kind of"},
+            {"sorta", "sort of"}, {"dunno", "don't know"}, {"lemme", "let me"}, {"gimme", "give me"},
+            {"outta", "out of"}, {"lotta", "lot of"}, {"c'mon", "come on"}, {"cmon", "come on"},
+            {"y'know", "you know"}, {"whatcha", "what are you"}, {"gotcha", "got you"}, {"betcha", "bet you"},
+            {"ain't", "is not"}, {"y'all", "you all"}, {"'em", "them"}, {"tryna", "trying to"},
+            {"hafta", "have to"}, {"oughta", "ought to"}, {"shoulda", "should have"}, {"coulda", "could have"},
+            {"woulda", "would have"}, {"musta", "must have"}, {"ya", "you"}, {"yer", "your"},
+            {"'cause", "because"}, {"cuz", "because"}, {"tho", "though"}, {"thru", "through"},
+            {"pls", "please"}, {"plz", "please"}, {"thx", "thanks"}, {"dontcha", "don't you"},
+            {"didja", "did you"}, {"wassup", "what's up"}, {"whaddaya", "what do you"}, {"gotchu", "got you"}};
+
+    /**
+     * Makine çevirisini şaşırtan manga İngilizcesini düzeltir:
+     * kekeleme (W-what → What), uzatma (Noooo → No), argo (gonna → going to), düşen g (goin' → going).
+     */
+    public static String prepEnglish(String s) {
+        if (s == null || s.isEmpty()) return s;
+        String r = s;
+        // Kekeleme: "I-I", "W-what", "Y-y-you"
+        StringBuilder sb = new StringBuilder();
+        int i = 0;
+        while (i < r.length()) {
+            char c = r.charAt(i);
+            boolean wordStart = i == 0 || !Character.isLetter(r.charAt(i - 1));
+            if (wordStart && Character.isLetter(c) && i + 2 < r.length() && r.charAt(i + 1) == '-'
+                    && Character.toLowerCase(r.charAt(i + 2)) == Character.toLowerCase(c)) {
+                // "W-" atla; sonraki harf büyük harfe dönsün
+                if (Character.isUpperCase(c)) {
+                    r = r.substring(0, i + 2) + Character.toUpperCase(r.charAt(i + 2)) + r.substring(i + 3);
+                }
+                i += 2;
+                continue;
+            }
+            sb.append(c);
+            i++;
+        }
+        r = sb.toString();
+        // Uzatma: aynı harf 3+ kez
+        r = r.replaceAll("(\\p{L})\\1{2,}", "$1");
+        // Düşen g: goin' -> going
+        r = r.replaceAll("(?i)\\b(\\p{L}+in)'(?=[^\\p{L}]|$)", "$1g");
+        for (String[] kv : SLANG) {
+            Pattern p = Pattern.compile("(?<![\\p{L}'])" + Pattern.quote(kv[0]) + "(?![\\p{L}])", Pattern.CASE_INSENSITIVE);
+            Matcher m = p.matcher(r);
+            StringBuffer out = new StringBuffer();
+            while (m.find()) {
+                String rep = kv[1];
+                char first = m.group().charAt(0) == '\'' && m.group().length() > 1 ? m.group().charAt(1) : m.group().charAt(0);
+                if (Character.isUpperCase(first)) rep = Character.toUpperCase(rep.charAt(0)) + rep.substring(1);
+                m.appendReplacement(out, Matcher.quoteReplacement(rep));
+            }
+            m.appendTail(out);
+            r = out.toString();
+        }
+        return cleanup(r);
+    }
+
+    /** Çeviri kaynakla aynı mı döndü (çevrilmemiş sayılır). */
+    public static boolean untranslated(String src, String tr) {
+        if (src == null || tr == null) return tr == null;
+        String a = src.replaceAll("[^\\p{L}]", "").toLowerCase(Locale.ROOT);
+        String b = tr.replaceAll("[^\\p{L}]", "").toLowerCase(Locale.ROOT);
+        return a.length() >= 4 && a.equals(b);
+    }
+
     /** Türkçe büyük harf (i -> İ) — çizgi roman tarzı yazı seçeneği için. */
     public static String upperTr(String s) {
         return s == null ? null : s.toUpperCase(new Locale("tr", "TR"));

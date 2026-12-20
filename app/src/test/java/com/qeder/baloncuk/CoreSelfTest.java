@@ -104,6 +104,16 @@ public final class CoreSelfTest {
         check(!TextNormalizer.isCredit("Scanning the area..."), "scanning reklam değil");
 
         eq("Merhaba... nasılsın?", TextNormalizer.polishTurkish("Merhaba .... nasılsın ?"), "Türkçe cila");
+        eq("What are you going to do?", TextNormalizer.prepEnglish("W-what are you gonna do?"), "kekeleme + argo");
+        eq("I'm going home, come on!", TextNormalizer.prepEnglish("I-I'm goin' home, c'mon!"), "I-I + düşen g + c'mon");
+        eq("No! Stop it!", TextNormalizer.prepEnglish("Noooo! Stop it!"), "uzatma");
+        eq("You don't know what I want to say.", TextNormalizer.prepEnglish("Ya dunno what I wanna say."), "büyük harfli argo");
+        eq("Wait for them.", TextNormalizer.prepEnglish("Wait for 'em."), "'em");
+        eq("Yesterday was fine.", TextNormalizer.prepEnglish("Yesterday was fine."), "ya kelime içinde değişmez");
+        eq("Good book, see you.", TextNormalizer.prepEnglish("Good book, see you."), "çift harf bozulmaz");
+        check(TextNormalizer.untranslated("Why are you here?", "why are you here"), "çevrilmemiş algılandı");
+        check(!TextNormalizer.untranslated("Why are you here?", "Neden buradasın?"), "çevrilmiş");
+        check(!TextNormalizer.untranslated("OK", "OK"), "kısa kelime sayılmaz");
         eq("İSTANBUL", TextNormalizer.upperTr("istanbul"), "Türkçe büyük harf");
     }
 
@@ -254,6 +264,18 @@ public final class CoreSelfTest {
         Bubble b4 = find(bs, 150, 640);
         check(b4 != null && b4.closed, "gri balon kapalı");
         check(Math.abs(lum(b4.bg) - 0xDD) < 10, "gri zemin rengi doğru");
+
+        // Balonda okunmamış kelime: 3 satırdan yalnız biri bilinirse mürekkep oranı yüksek olmalı
+        double full = BubbleDetector.uncoveredInk(px, W, H, b1);
+        Bubble partialB = new Bubble();
+        partialB.closed = true;
+        partialB.region = b1.region;
+        partialB.bgLuma = b1.bgLuma;
+        partialB.lineSize = b1.lineSize;
+        partialB.lines.add(b1.lines.get(0));
+        double part = BubbleDetector.uncoveredInk(px, W, H, partialB);
+        check(full < 0.12, "tam okunmuş balonda kaçan mürekkep yok: " + full);
+        check(part > 0.3, "eksik okunmuş balon fark edilir: " + part);
 
         // Sıra: üst bant önce
         check(bs.get(0) == b3, "okuma sırası: en üstteki önce");

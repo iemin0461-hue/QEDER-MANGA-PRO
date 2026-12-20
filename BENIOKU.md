@@ -28,6 +28,9 @@ yazıyı silip Türkçesini balonun içine yazar. OCR ve çeviri **telefonun iç
 - **Derin tarama (v1.1):** OCR'ın kaçırdığı balonları resimden bulup büyüterek yeniden okur (beyaz, açık renkli ve siyah kutular)
 - **Balon algılama v1.2:** büyük balonda küçük yazı, kenara taşan OCR kutusu, yan yana balonlarda birleşen satırlar,
   beyaz zeminde kenarsız yazıya geniş yerleşim; 🗺 Harita OCR satırlarını da gösterir
+- **v1.3:** balonda okunmamış kelime kalırsa balonu büyütüp yeniden okur; manga İngilizcesi temizliği
+  (W-what, Noooo, gonna, goin'); internet çevirisinde tekrar deneme, çevrilmeden dönen metni diğer motora devretme,
+  eksik kalan çevirileri sonra tamamlama; balon kartında "🔄 Yeniden oku"
 - **🩺 Tanı (v1.1):** ⋮ menüsünde veya durum yazısına dokununca; dil, model durumu, motor, OCR/balon sayıları ve hata sebebi
 - Arka planda önden çeviri, "tüm bölümü çevir", çeviriler kaydedilir (tekrar açınca anında gelir)
 

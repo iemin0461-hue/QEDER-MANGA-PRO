@@ -694,6 +694,7 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
             hideCard();
         });
         TextView gl = Ui.chip(this, "📖 Sözlük", v -> addGlossary(b));
+        TextView reread = Ui.chip(this, "🔄 Yeniden oku", v -> rereadBubble(page, b));
         TextView[] cs = {copy, speak, edit, hide, gl};
         for (TextView t : cs) {
             LinearLayout.LayoutParams lp = Ui.weight(1);
@@ -702,6 +703,10 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
             r1.addView(t, lp);
         }
         card.addView(r1);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.setMargins(Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 2), 0);
+        reread.setTextSize(13);
+        card.addView(reread, rlp);
         card.setVisibility(View.VISIBLE);
         view.invalidate();
     }
@@ -722,6 +727,27 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
                 ui.post(() -> setStatus("⚠ " + PageWorker.describe(t)));
             }
         }).start();
+    }
+
+    /** Kelime eksik/yanlış okunduysa: balonu büyütüp yeniden okut ve çevir. */
+    private void rereadBubble(int page, Bubble b) {
+        if (worker == null) return;
+        hideCard();
+        setStatus("Balon büyütülüp yeniden okunuyor…");
+        new Thread(() -> {
+            try {
+                boolean ok = worker.rereadBubble(page, b);
+                ui.post(() -> {
+                    if (!ok) setStatus("⚠ Bu balonda yazı okunamadı — ✂ Bölge ile alanı elle çizmeyi dene");
+                    else {
+                        setStatus("✓ Balon yeniden okundu");
+                        showCard(page, b);
+                    }
+                });
+            } catch (Throwable t) {
+                ui.post(() -> setStatus("⚠ Yeniden okuma: " + PageWorker.describe(t)));
+            }
+        }, "baloncuk-reread").start();
     }
 
     private void editBubble(int page, Bubble b) {
