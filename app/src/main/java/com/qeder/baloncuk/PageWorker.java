@@ -4,6 +4,7 @@ import android.graphics.Bitmap;
 
 import com.qeder.baloncuk.core.Bubble;
 import com.qeder.baloncuk.core.BubbleDetector;
+import com.qeder.baloncuk.core.BubbleFinder;
 import com.qeder.baloncuk.core.IRect;
 import com.qeder.baloncuk.core.ScriptDetector;
 import com.qeder.baloncuk.core.Sfx;
@@ -39,13 +40,18 @@ final class PageWorker {
         void onLanguage(String script, String lang, boolean fresh);
 
         void onError(int i, String msg);
+
+        void onModelReady(String lang);
+
+        void onModelError(String lang, String err);
     }
 
     private final Host host;
     private final Prefs prefs;
     private final File filesDir;
     final OcrEngine ocr = new OcrEngine();
-    final TranslatorEngine tr = new TranslatorEngine();
+    final TranslatorEngine tr;
+    volatile String lastError;
     final Compositor comp;
     private final PageResult[] results;
     private final Set<Integer> pending = new HashSet<>();
@@ -61,6 +67,22 @@ final class PageWorker {
         this.prefs = prefs;
         this.filesDir = ctx.getFilesDir();
         this.comp = new Compositor(ctx);
+        this.tr = new TranslatorEngine(new TranslatorEngine.Listener() {
+            @Override
+            public void onStatus(String msg) {
+                host.onStatus(msg);
+            }
+
+            @Override
+            public void onModelReady(String lang) {
+                host.onModelReady(lang);
+            }
+
+            @Override
+            public void onModelError(String lang, String err) {
+                host.onModelError(lang, err);
+            }
+        });
         this.results = new PageResult[pageCount];
         this.sig = prefs.translationSig();
         thread = new Thread(this::loop, "baloncuk-worker");
@@ -167,7 +189,8 @@ final class PageWorker {
             try {
                 process(job);
             } catch (Throwable t) {
-                if (running) host.onError(job, describe(t));
+                lastError = describe(t);
+                if (running) host.onError(job, lastError);
             }
         }
     }
@@ -240,26 +263,81 @@ final class PageWorker {
         if (o.probed && o.script != null && ocr.lockedScript() != null) {
             host.onLanguage(o.script, o.lang, true);
         }
+        // Dil belli: cihaz içi modeli şimdiden arka planda indirmeye başla
+        if (o.lang != null && !"tr".equals(o.lang) && ("auto".equals(prefs.engine()) || "mlkit".equals(prefs.engine()))) {
+            tr.startDownload(o.lang, prefs.wifiOnly());
+        }
         int w = bmp.getWidth(), h = bmp.getHeight();
+        List<TextLine> lines = new ArrayList<>(o.lines);
+        int deepLines = 0, cands = 0;
         List<Bubble> bs;
         {
             int[] px = new int[w * h];
             bmp.getPixels(px, 0, w, 0, 0, w, h);
-            bs = BubbleDetector.detect(px, w, h, o.lines, host.rtl());
+            if (prefs.deepScan() && o.script != null) {
+                List<IRect> known = new ArrayList<>();
+                for (TextLine t : lines) known.add(t.box);
+                List<BubbleFinder.Candidate> cs = BubbleFinder.find(px, w, h, known, 8);
+                cands = cs.size();
+                if (!cs.isEmpty()) host.onStatus("Derin tarama: " + cs.size() + " olası balon yeniden okunuyor…");
+                for (BubbleFinder.Candidate c : cs) {
+                    List<TextLine> got = ocrCrop(bmp, c.region.expand(6, 6).clamp(w, h), o.script);
+                    if (!ScriptDetector.plausible(OcrEngine.joinAll(got), o.script)) continue;
+                    for (TextLine t : got) {
+                        boolean dup = false;
+                        for (TextLine k : lines) {
+                            if (k.box.overlapOfSmaller(t.box) > 0.5) { dup = true; break; }
+                        }
+                        if (!dup) {
+                            lines.add(t);
+                            deepLines++;
+                        }
+                    }
+                }
+            }
+            bs = BubbleDetector.detect(px, w, h, lines, host.rtl());
         }
-        translateBubbles(bs, o.script, o.lang);
         PageResult r = new PageResult();
+        r.engine = translateBubbles(bs, o.script, o.lang);
         r.w = w;
         r.h = h;
         r.lang = o.lang;
         r.script = o.script;
         r.bubbles.addAll(bs);
+        r.ocrLines = o.lines.size();
+        r.deepLines = deepLines;
+        r.deepCandidates = cands;
         r.ms = System.currentTimeMillis() - t0;
         return r;
     }
 
-    /** Balon metinlerini hazırlar (büyük harf, sözlük, efekt, filigran) ve çevirir. */
-    void translateBubbles(List<Bubble> bs, String script, String lang) throws Exception {
+    /** Bölgeyi kırpıp (gerekirse büyütüp) okur, satırları sayfa koordinatına çevirir. */
+    private List<TextLine> ocrCrop(Bitmap bmp, IRect rr, String script) throws Exception {
+        List<TextLine> out = new ArrayList<>();
+        if (rr.w() < 8 || rr.h() < 8) return out;
+        Bitmap crop = Bitmap.createBitmap(bmp, rr.l, rr.t, rr.w(), rr.h());
+        float up = Math.max(1f, Math.min(3f, 420f / Math.max(1, Math.min(rr.w(), rr.h()))));
+        if (up > 1.05f) {
+            Bitmap big = Bitmap.createScaledBitmap(crop, Math.round(crop.getWidth() * up), Math.round(crop.getHeight() * up), true);
+            if (big != crop) crop.recycle();
+            crop = big;
+        } else {
+            up = 1f;
+        }
+        List<TextLine> got = ocr.recognize(crop, script);
+        crop.recycle();
+        for (TextLine t : got) {
+            IRect b = new IRect(Math.round(t.box.l / up) + rr.l, Math.round(t.box.t / up) + rr.t,
+                    Math.round(t.box.r / up) + rr.l, Math.round(t.box.b / up) + rr.t);
+            TextLine k = new TextLine(b, t.text, 1000 + t.block);
+            k.vertical = t.vertical;
+            out.add(k);
+        }
+        return out;
+    }
+
+    /** Balon metinlerini hazırlar (büyük harf, sözlük, efekt, filigran) ve çevirir. Kullanılan motoru döndürür. */
+    String translateBubbles(List<Bubble> bs, String script, String lang) throws Exception {
         List<String[]> g = TextNormalizer.parseGlossary(prefs.glossary());
         List<String> texts = new ArrayList<>();
         List<Bubble> targets = new ArrayList<>();
@@ -287,15 +365,20 @@ final class PageWorker {
             texts.add(prepared);
             targets.add(b);
         }
-        if (texts.isEmpty()) return;
+        if (texts.isEmpty()) return null;
         host.onStatus("Çevriliyor (" + texts.size() + " balon)…");
-        List<String> out = tr.translateAll(texts, lang, prefs, g, host::onStatus);
+        TranslatorEngine.Out res = tr.translateAll(texts, lang, prefs, g);
+        List<String> out = res.texts;
+        int got = 0;
         for (int k = 0; k < targets.size() && k < out.size(); k++) {
             String t = out.get(k);
-            if (t == null) continue;
+            if (t == null || t.trim().isEmpty()) continue;
             t = TextNormalizer.polishTurkish(TextNormalizer.applyGlossary(t, g));
             targets.get(k).translated = t;
+            got++;
         }
+        if (got == 0) throw new Exception("Çeviri motoru boş sonuç döndürdü (" + res.engine + ")");
+        return res.engine;
     }
 
     /**

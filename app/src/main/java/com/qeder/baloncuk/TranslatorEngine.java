@@ -2,7 +2,9 @@ package com.qeder.baloncuk;
 
 import com.google.android.gms.tasks.Tasks;
 import com.google.mlkit.common.model.DownloadConditions;
+import com.google.mlkit.common.model.RemoteModelManager;
 import com.google.mlkit.nl.translate.TranslateLanguage;
+import com.google.mlkit.nl.translate.TranslateRemoteModel;
 import com.google.mlkit.nl.translate.Translation;
 import com.google.mlkit.nl.translate.Translator;
 import com.google.mlkit.nl.translate.TranslatorOptions;
@@ -16,6 +18,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -23,28 +26,60 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Türkçeye çeviri. Varsayılan: ML Kit cihaz içi (dil modeli bir kez iner, sonra internetsiz).
- * İsteğe bağlı: Gemini (kullanıcının kendi anahtarı) — bütün sayfayı tek istekte, bağlamıyla çevirir.
- * Gemini hata verirse sessizce ML Kit'e düşer.
+ * Türkçeye çeviri motorları:
+ * - Otomatik (varsayılan): cihaz içi model hazırsa ML Kit; değilse model arka planda inerken internet çevirisi
+ *   (MyMemory, ücretsiz, anahtarsız). ML Kit hata verirse de internete düşer.
+ * - Cihaz içi: yalnız ML Kit (model inene kadar bekler).
+ * - İnternet: yalnız MyMemory.
+ * - Gemini: kullanıcının anahtarıyla, sayfayı bağlamıyla çevirir; hata olursa Otomatik zincire döner.
  */
 final class TranslatorEngine implements Closeable {
 
-    interface Status {
-        void on(String msg);
+    interface Listener {
+        void onStatus(String msg);
+
+        void onModelReady(String lang);
+
+        void onModelError(String lang, String err);
     }
 
+    static final String E_MLKIT = "Cihaz içi (ML Kit)", E_ONLINE = "İnternet (MyMemory)", E_GEMINI = "Gemini";
+
+    static final class Out {
+        final List<String> texts = new ArrayList<>();
+        String engine;
+    }
+
+    private final Listener listener;
     private final Map<String, Translator> mlkit = new HashMap<>();
     private final Set<String> ready = new HashSet<>();
+    private final Set<String> downloading = new HashSet<>();
+    private final Map<String, Long> downloadStart = new HashMap<>();
     private final Map<String, String> cache = new LinkedHashMap<String, String>(256, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, String> e) {
-            return size() > 800;
+            return size() > 1500;
         }
     };
+    private final ExecutorService net = Executors.newFixedThreadPool(3);
+    volatile String lastError;
+    volatile String lastModelError;
     volatile String lastGeminiError;
+    volatile String lastEngine;
+
+    TranslatorEngine(Listener l) {
+        listener = l;
+    }
+
+    private void status(String s) {
+        if (listener != null) listener.onStatus(s);
+    }
 
     /** ML Kit'in desteklediği kaynak dil kodu (desteklenmiyorsa İngilizce). */
     static String mlkitLang(String tag) {
@@ -64,71 +99,326 @@ final class TranslatorEngine implements Closeable {
         return t;
     }
 
-    /** Model hazır değilse indirir (ilk sefer ~30 MB). Arka plan iş parçacığında çağrılmalı. */
-    void ensureModel(String src, boolean wifiOnly, Status st) throws Exception {
-        synchronized (this) {
-            if (ready.contains(src)) return;
-        }
-        Translator t = translator(src);
-        DownloadConditions.Builder dc = new DownloadConditions.Builder();
-        if (wifiOnly) dc.requireWifi();
-        if (st != null) st.on("Çeviri modeli hazırlanıyor: " + Ui.langName(src) + " → Türkçe (ilk sefer ~30 MB iner)");
-        Tasks.await(t.downloadModelIfNeeded(dc.build()), 15, TimeUnit.MINUTES);
-        synchronized (this) {
-            ready.add(src);
+    // ---------------- Cihaz içi model durumu ----------------
+
+    private static boolean downloaded(String lang) {
+        if (TranslateLanguage.ENGLISH.equals(lang)) return true; // İngilizce her zaman cihazda
+        try {
+            Boolean b = Tasks.await(RemoteModelManager.getInstance()
+                    .isModelDownloaded(new TranslateRemoteModel.Builder(lang).build()), 10, TimeUnit.SECONDS);
+            return b != null && b;
+        } catch (Exception e) {
+            return false;
         }
     }
 
-    /**
-     * Metinleri sırayla çevirir. Dönüş listesi girişle aynı uzunlukta; çevrilemeyen öğe null.
-     */
-    List<String> translateAll(List<String> texts, String srcTag, Prefs p, List<String[]> glossary, Status st) throws Exception {
-        List<String> out = new ArrayList<>();
-        if (texts.isEmpty()) return out;
-        if ("tr".equals(srcTag)) return new ArrayList<>(texts);
-        if ("gemini".equals(p.engine()) && !p.geminiKey().isEmpty()) {
-            try {
-                List<String> g = gemini(texts, srcTag, p.geminiKey(), p.geminiModel(), glossary);
-                if (g != null) {
-                    lastGeminiError = null;
-                    return g;
-                }
-            } catch (Exception e) {
-                lastGeminiError = e.getMessage();
-                if (st != null) st.on("Gemini hata verdi, cihaz içi çeviriye geçildi: " + shortMsg(e.getMessage()));
+    /** Kaynak ve Türkçe modelleri cihazda mı (bloklar, kısa). */
+    boolean isReady(String src) {
+        synchronized (this) {
+            if (ready.contains(src)) return true;
+        }
+        boolean ok = downloaded(src) && downloaded(TranslateLanguage.TURKISH);
+        if (ok) {
+            synchronized (this) {
+                ready.add(src);
             }
         }
+        return ok;
+    }
+
+    synchronized boolean isDownloading(String src) {
+        return downloading.contains(src);
+    }
+
+    synchronized long downloadSeconds(String src) {
+        Long t = downloadStart.get(src);
+        return t == null ? 0 : (System.currentTimeMillis() - t) / 1000;
+    }
+
+    /** Modeli arka planda indirmeye başlar (zaten iniyorsa/hazırsa bir şey yapmaz). */
+    void startDownload(String srcTag, boolean wifiOnly) {
+        final String src = mlkitLang(srcTag);
+        synchronized (this) {
+            if (ready.contains(src) || downloading.contains(src)) return;
+            downloading.add(src);
+            downloadStart.put(src, System.currentTimeMillis());
+        }
+        new Thread(() -> {
+            try {
+                if (!isReady(src)) {
+                    DownloadConditions.Builder dc = new DownloadConditions.Builder();
+                    if (wifiOnly) dc.requireWifi();
+                    Tasks.await(translator(src).downloadModelIfNeeded(dc.build()), 6, TimeUnit.MINUTES);
+                    synchronized (this) {
+                        ready.add(src);
+                    }
+                }
+                lastModelError = null;
+                if (listener != null) listener.onModelReady(src);
+            } catch (java.util.concurrent.TimeoutException e) {
+                lastModelError = "6 dakikada inmedi (telefon büyük indirmeleri yalnız Wi-Fi'ye bırakmış olabilir)";
+                if (listener != null) listener.onModelError(src, lastModelError);
+            } catch (Exception e) {
+                lastModelError = PageWorker.describe(e);
+                if (listener != null) listener.onModelError(src, lastModelError);
+            } finally {
+                synchronized (this) {
+                    downloading.remove(src);
+                    downloadStart.remove(src);
+                }
+            }
+        }, "baloncuk-model").start();
+    }
+
+    // ---------------- Çeviri ----------------
+
+    /** Metinleri sırayla çevirir. Dönüş listesi girişle aynı uzunlukta; çevrilemeyen öğe null. */
+    Out translateAll(List<String> texts, String srcTag, Prefs p, List<String[]> glossary) throws Exception {
+        Out out = new Out();
+        if (texts.isEmpty()) return out;
+        if ("tr".equals(srcTag)) {
+            out.texts.addAll(texts);
+            out.engine = "(zaten Türkçe)";
+            return out;
+        }
+        String engine = p.engine();
+        if ("gemini".equals(engine)) {
+            if (p.geminiKey().isEmpty()) {
+                lastGeminiError = "Gemini anahtarı girilmemiş";
+            } else {
+                try {
+                    out.texts.addAll(gemini(texts, srcTag, p.geminiKey(), p.geminiModel(), glossary));
+                    out.engine = E_GEMINI;
+                    lastGeminiError = null;
+                    lastEngine = out.engine;
+                    return out;
+                } catch (Exception e) {
+                    lastGeminiError = e.getMessage();
+                    status("Gemini hata verdi, diğer motorlara geçildi: " + shortMsg(e.getMessage()));
+                }
+            }
+            engine = "auto";
+        }
         String src = mlkitLang(srcTag);
-        ensureModel(src, p.wifiOnly(), st);
+        if ("online".equals(engine)) {
+            out.texts.addAll(online(texts, srcTag, p));
+            out.engine = E_ONLINE;
+            lastEngine = out.engine;
+            return out;
+        }
+        if ("mlkit".equals(engine)) {
+            if (!isReady(src)) {
+                startDownload(srcTag, p.wifiOnly());
+                status("Cihaz içi model iniyor: " + Ui.langName(src) + " → Türkçe (ilk sefer ~30 MB)…");
+                long t0 = System.currentTimeMillis();
+                while (!isReady(src)) {
+                    if (!isDownloading(src)) {
+                        throw new Exception("Cihaz içi model inmedi: " + (lastModelError == null ? "bilinmeyen hata" : lastModelError)
+                                + ". Ayarlar → Çeviri motoru → Otomatik seçersen internetle çevirir.");
+                    }
+                    if (System.currentTimeMillis() - t0 > 6 * 60_000L) throw new Exception("Cihaz içi model 6 dakikada inmedi");
+                    Thread.sleep(1500);
+                }
+            }
+            out.texts.addAll(mlkitAll(texts, src));
+            out.engine = E_MLKIT;
+            lastEngine = out.engine;
+            return out;
+        }
+        // Otomatik
+        if (isReady(src)) {
+            try {
+                out.texts.addAll(mlkitAll(texts, src));
+                out.engine = E_MLKIT;
+                lastEngine = out.engine;
+                lastError = null;
+                return out;
+            } catch (Exception e) {
+                lastError = "Cihaz içi: " + PageWorker.describe(e);
+            }
+        } else {
+            startDownload(srcTag, p.wifiOnly());
+        }
+        try {
+            out.texts.addAll(online(texts, srcTag, p));
+            out.engine = E_ONLINE;
+            lastEngine = out.engine;
+            return out;
+        } catch (Exception e) {
+            String onlineErr = PageWorker.describe(e);
+            lastError = "İnternet çevirisi: " + onlineErr;
+            // Model inmek üzereyse kısa süre bekle
+            long t0 = System.currentTimeMillis();
+            while (isDownloading(src) && System.currentTimeMillis() - t0 < 90_000L) Thread.sleep(1500);
+            if (isReady(src)) {
+                out.texts.addAll(mlkitAll(texts, src));
+                out.engine = E_MLKIT;
+                lastEngine = out.engine;
+                return out;
+            }
+            String model = lastModelError != null ? "cihaz içi model inmedi (" + lastModelError + ")"
+                    : isDownloading(src) ? "cihaz içi model hâlâ iniyor" : "cihaz içi model yok";
+            throw new Exception("Çevrilemedi: " + model + "; internet çevirisi de başarısız (" + onlineErr + ")");
+        }
+    }
+
+    private List<String> mlkitAll(List<String> texts, String src) throws Exception {
         Translator t = translator(src);
+        List<String> out = new ArrayList<>();
         for (String s : texts) {
             if (s == null || s.trim().isEmpty()) {
                 out.add(null);
                 continue;
             }
-            String key = src + "|" + s;
-            String hit;
-            synchronized (cache) {
-                hit = cache.get(key);
+            String key = "m|" + src + "|" + s;
+            String hit = cached(key);
+            if (hit == null) {
+                hit = Tasks.await(t.translate(s), 60, TimeUnit.SECONDS);
+                if (hit != null) remember(key, hit);
             }
-            if (hit != null) {
-                out.add(hit);
-                continue;
-            }
-            String tr = Tasks.await(t.translate(s), 60, TimeUnit.SECONDS);
-            if (tr != null) {
-                synchronized (cache) {
-                    cache.put(key, tr);
-                }
-            }
-            out.add(tr);
+            out.add(hit);
         }
         return out;
     }
 
+    private String cached(String k) {
+        synchronized (cache) {
+            return cache.get(k);
+        }
+    }
+
+    private void remember(String k, String v) {
+        synchronized (cache) {
+            cache.put(k, v);
+        }
+    }
+
+    // ---------------- İnternet: MyMemory (ücretsiz, anahtarsız) ----------------
+
+    private List<String> online(List<String> texts, String srcTag, Prefs p) throws Exception {
+        final String email = p.str("mm_email", "").trim();
+        List<Future<String>> fs = new ArrayList<>();
+        for (String s : texts) {
+            fs.add(net.submit(() -> {
+                if (s == null || s.trim().isEmpty()) return null;
+                String key = "o|" + srcTag + "|" + s;
+                String hit = cached(key);
+                if (hit != null) return hit;
+                String r = myMemoryLong(s, srcTag, email);
+                if (r != null) remember(key, r);
+                return r;
+            }));
+        }
+        List<String> out = new ArrayList<>();
+        Exception first = null;
+        int ok = 0;
+        for (Future<String> f : fs) {
+            try {
+                String r = f.get(40, TimeUnit.SECONDS);
+                out.add(r);
+                if (r != null) ok++;
+            } catch (Exception e) {
+                out.add(null);
+                if (first == null) first = e;
+            }
+        }
+        if (ok == 0 && first != null) throw first;
+        return out;
+    }
+
+    /** 500 bayt sınırı için uzun metni cümlelerden böler. */
+    private static String myMemoryLong(String s, String srcTag, String email) throws Exception {
+        if (s.getBytes("UTF-8").length <= 480) return myMemory(s, srcTag, email);
+        StringBuilder res = new StringBuilder();
+        StringBuilder cur = new StringBuilder();
+        for (String part : s.split("(?<=[.!?…。！？])\\s*")) {
+            if (cur.length() > 0 && (cur + part).getBytes("UTF-8").length > 480) {
+                res.append(myMemory(cur.toString(), srcTag, email)).append(' ');
+                cur.setLength(0);
+            }
+            cur.append(part).append(' ');
+        }
+        if (cur.length() > 0) res.append(myMemory(cur.toString().trim(), srcTag, email));
+        return res.toString().trim();
+    }
+
+    private static String mmLang(String tag) {
+        if (tag == null) return "en";
+        if (tag.startsWith("zh")) return "zh-CN";
+        return tag;
+    }
+
+    static String myMemory(String text, String srcTag, String email) throws Exception {
+        String url = "https://api.mymemory.translated.net/get?q=" + URLEncoder.encode(text, "UTF-8")
+                + "&langpair=" + URLEncoder.encode(mmLang(srcTag) + "|tr", "UTF-8")
+                + (email.isEmpty() ? "" : "&de=" + URLEncoder.encode(email, "UTF-8"));
+        String resp = http(url, null, null, 20000);
+        JSONObject r = new JSONObject(resp);
+        String t = r.optJSONObject("responseData") == null ? "" : r.getJSONObject("responseData").optString("translatedText", "");
+        int st = 200;
+        try {
+            st = Integer.parseInt(String.valueOf(r.opt("responseStatus")));
+        } catch (Exception ignored) { }
+        if (r.optBoolean("quotaFinished", false) || t.startsWith("MYMEMORY WARNING")) {
+            throw new Exception("internet çevirisinin günlük ücretsiz kotası doldu (Ayarlar'a e-posta yazarsan kota 10 katına çıkar)");
+        }
+        if (st != 200 || t.isEmpty()) throw new Exception("MyMemory " + st + ": " + r.optString("responseDetails", ""));
+        return unescape(t);
+    }
+
+    static String unescape(String s) {
+        return s.replace("&#39;", "'").replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&amp;", "&");
+    }
+
+    /** Basit HTTP: body null ise GET. */
+    static String http(String url, String body, String apiKey, int readTimeout) throws Exception {
+        HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+        con.setConnectTimeout(12000);
+        con.setReadTimeout(readTimeout);
+        con.setRequestProperty("User-Agent", "Baloncuk-Manga/1.1 (Android)");
+        if (body != null) {
+            con.setRequestMethod("POST");
+            con.setDoOutput(true);
+            con.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            if (apiKey != null) con.setRequestProperty("x-goog-api-key", apiKey);
+            try (OutputStream os = con.getOutputStream()) {
+                os.write(body.getBytes("UTF-8"));
+            }
+        }
+        int code;
+        try {
+            code = con.getResponseCode();
+        } catch (java.net.UnknownHostException e) {
+            throw new Exception("internet bağlantısı yok");
+        }
+        InputStream in = code >= 200 && code < 300 ? con.getInputStream() : con.getErrorStream();
+        String resp;
+        try (InputStream is = in) {
+            if (is == null) throw new Exception("HTTP " + code);
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+            resp = bo.toString("UTF-8");
+        } finally {
+            con.disconnect();
+        }
+        if (code < 200 || code >= 300) {
+            String msg = resp;
+            try {
+                msg = new JSONObject(resp).getJSONObject("error").getString("message");
+            } catch (Exception ignored) {
+                if (msg.length() > 200) msg = msg.substring(0, 200);
+            }
+            throw new Exception("HTTP " + code + ": " + msg);
+        }
+        return resp;
+    }
+
     static String shortMsg(String m) {
         if (m == null) return "bilinmeyen hata";
-        return m.length() > 120 ? m.substring(0, 120) + "…" : m;
+        return m.length() > 140 ? m.substring(0, 140) + "…" : m;
     }
 
     // ---------------- Gemini (isteğe bağlı) ----------------
@@ -152,7 +442,6 @@ final class TranslatorEngine implements Closeable {
             String s = texts.get(i) == null ? "" : texts.get(i);
             prompt.append(i + 1).append(". ").append(s.replace('\n', ' ')).append('\n');
         }
-
         JSONObject body = new JSONObject();
         JSONArray contents = new JSONArray();
         JSONObject c = new JSONObject();
@@ -163,38 +452,8 @@ final class TranslatorEngine implements Closeable {
         contents.put(c);
         body.put("contents", contents);
         body.put("generationConfig", new JSONObject().put("responseMimeType", "application/json"));
-
-        URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent");
-        HttpURLConnection con = (HttpURLConnection) url.openConnection();
-        con.setConnectTimeout(15000);
-        con.setReadTimeout(60000);
-        con.setRequestMethod("POST");
-        con.setDoOutput(true);
-        con.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-        con.setRequestProperty("x-goog-api-key", key);
-        try (OutputStream os = con.getOutputStream()) {
-            os.write(body.toString().getBytes("UTF-8"));
-        }
-        int code = con.getResponseCode();
-        InputStream in = code >= 200 && code < 300 ? con.getInputStream() : con.getErrorStream();
-        String resp;
-        try (InputStream is = in) {
-            if (is == null) throw new Exception("HTTP " + code);
-            ByteArrayOutputStream bo = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
-            resp = bo.toString("UTF-8");
-        } finally {
-            con.disconnect();
-        }
-        if (code < 200 || code >= 300) {
-            String msg = resp;
-            try {
-                msg = new JSONObject(resp).getJSONObject("error").getString("message");
-            } catch (Exception ignored) { }
-            throw new Exception("HTTP " + code + ": " + msg);
-        }
+        String resp = http("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent",
+                body.toString(), key, 60000);
         JSONObject r = new JSONObject(resp);
         JSONArray cands = r.optJSONArray("candidates");
         if (cands == null || cands.length() == 0) throw new Exception("Boş yanıt");
@@ -206,10 +465,8 @@ final class TranslatorEngine implements Closeable {
             sb.append(pj.optString("text", ""));
         }
         String txt = sb.toString().trim();
-        if (txt.startsWith("```")) {
-            int a = txt.indexOf('['), b = txt.lastIndexOf(']');
-            if (a >= 0 && b > a) txt = txt.substring(a, b + 1);
-        }
+        int a = txt.indexOf('['), b = txt.lastIndexOf(']');
+        if (a >= 0 && b > a) txt = txt.substring(a, b + 1);
         JSONArray arr = new JSONArray(txt);
         if (arr.length() != texts.size()) throw new Exception("Balon sayısı tutmadı (" + arr.length() + "/" + texts.size() + ")");
         List<String> out = new ArrayList<>();
@@ -217,12 +474,11 @@ final class TranslatorEngine implements Closeable {
         return out;
     }
 
-    /** Ayarlar ekranı testi: ML Kit ile tek cümle çevirir (gerekirse modeli indirir). */
-    String test(String srcTag, String text, Prefs p) throws Exception {
+    /** Ayarlar ekranı testi. */
+    Out test(String srcTag, String text, Prefs p) throws Exception {
         List<String> l = new ArrayList<>();
         l.add(text);
-        List<String> r = translateAll(l, srcTag, p, null, null);
-        return r.isEmpty() ? null : r.get(0);
+        return translateAll(l, srcTag, p, null);
     }
 
     @Override
@@ -231,6 +487,6 @@ final class TranslatorEngine implements Closeable {
             try { t.close(); } catch (Exception ignored) { }
         }
         mlkit.clear();
-        ready.clear();
+        net.shutdownNow();
     }
 }

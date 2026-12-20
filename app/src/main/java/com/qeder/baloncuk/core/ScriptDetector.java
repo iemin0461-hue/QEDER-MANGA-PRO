@@ -84,6 +84,30 @@ public final class ScriptDetector {
         return r > 0.22 && r < 0.68;
     }
 
+    /**
+     * Derin taramada kırpılarak okunan metin gerçek yazı mı (çizimden çıkan "lI1" gibi çöpleri eler).
+     */
+    public static boolean plausible(String text, String script) {
+        if (text == null) return false;
+        Counts c = count(text);
+        if (JA.equals(script)) return c.kana() + c.han >= 1 && c.letters >= 1;
+        if (KO.equals(script)) return c.hangul >= 1;
+        if (ZH.equals(script)) return c.han >= 1;
+        if (c.latin < 2) return false;
+        if (c.latin < 5) return true;
+        int vowels = 0, letters = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = Character.toLowerCase(text.charAt(i));
+            if (ch >= 'a' && ch <= 'z') {
+                letters++;
+                if ("aeiouy".indexOf(ch) >= 0) vowels++;
+            }
+        }
+        if (letters == 0) return true;
+        double r = (double) vowels / letters;
+        return r > 0.15 && r < 0.75;
+    }
+
     /** Alfabe kodu ve dil etiketinden ML Kit OCR alfabesi. */
     public static String scriptForLang(String lang) {
         if (lang == null) return LATIN;

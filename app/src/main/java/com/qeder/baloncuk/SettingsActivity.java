@@ -79,12 +79,19 @@ public final class SettingsActivity extends Activity {
                         "Portekizce", "Almanca", "İtalyanca", "Endonezce"},
                 new String[]{"auto", "en", "ja", "ko", "zh", "es", "fr", "pt", "de", "it", "id"});
         seek("Önden çevrilecek sayfa sayısı", "prefetch", 2, 0, 6, "");
+        toggle("Derin tarama (kaçan balonları bulup yeniden okur)", "deep_scan", true,
+                "OCR'ın atladığı balonları resimden bulur ve büyüterek tekrar okur. Sayfa başına biraz daha yavaş.");
         toggle("Ses efekti sözlüğü (ドキドキ → güm güm, 쾅 → GÜM!)", "sfx", true, null);
         toggle("Scanlation / site filigranlarını çevirme", "skip_credits", true, "Discord, site adresi, ekip künyesi gibi yazılar olduğu gibi kalır.");
         toggle("Dil modellerini yalnız Wi-Fi'de indir", "wifi_only", false, "Her dil modeli ~30 MB, bir kez iner.");
-        spinner("Çeviri motoru", "engine", "mlkit",
-                new String[]{"Cihaz içi (ML Kit) — internetsiz, ücretsiz", "Gemini — daha doğal, internet + kendi API anahtarın"},
-                new String[]{"mlkit", "gemini"});
+        spinner("Çeviri motoru", "engine", "auto",
+                new String[]{"Otomatik — cihaz içi model hazırsa internetsiz, değilse internetle (önerilen)",
+                        "Yalnız cihaz içi (ML Kit) — model inene kadar bekler",
+                        "Yalnız internet (MyMemory, ücretsiz, günlük kotalı)",
+                        "Gemini — en doğal çeviri, kendi API anahtarınla"},
+                new String[]{"auto", "mlkit", "online", "gemini"});
+        edit("İnternet çevirisi için e-posta (isteğe bağlı)", "mm_email", "", false, false,
+                "MyMemory'nin ücretsiz günlük kotası e-postasız ~5.000, e-postayla ~50.000 karakter. E-posta yalnız MyMemory'ye gider.");
         edit("Gemini API anahtarı (aistudio.google.com)", "gemini_key", "", true, false,
                 "Yalnız bu telefonda saklanır. Hata olursa otomatik cihaz içi çeviriye döner.");
         edit("Gemini modeli", "gemini_model", "", false, false, "Boş bırakırsan: gemini-3.5-flash-lite");
@@ -242,14 +249,14 @@ public final class SettingsActivity extends Activity {
     private void testTranslate() {
         Toast.makeText(this, "Deneniyor… (ilk sefer model iner)", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
-            TranslatorEngine te = new TranslatorEngine();
+            TranslatorEngine te = new TranslatorEngine(null);
             String msg;
             try {
                 long t0 = System.currentTimeMillis();
-                String r = te.test("en", "Hey! What are you doing here at this hour? You should get some sleep.", prefs);
-                msg = "✓ " + r + "\n\n(" + (System.currentTimeMillis() - t0) + " ms, motor: "
-                        + ("gemini".equals(prefs.engine()) && te.lastGeminiError == null && !prefs.geminiKey().isEmpty() ? "Gemini" : "cihaz içi") + ")";
+                TranslatorEngine.Out r = te.test("en", "Hey! What are you doing here at this hour? You should get some sleep.", prefs);
+                msg = "✓ " + (r.texts.isEmpty() ? "" : r.texts.get(0)) + "\n\n(" + (System.currentTimeMillis() - t0) + " ms, motor: " + r.engine + ")";
                 if (te.lastGeminiError != null) msg += "\nGemini hatası: " + TranslatorEngine.shortMsg(te.lastGeminiError);
+                if (te.lastError != null) msg += "\nNot: " + TranslatorEngine.shortMsg(te.lastError);
             } catch (Throwable t) {
                 msg = "⚠ " + PageWorker.describe(t) + "\n\nİnternet bağlantısını ve 'yalnız Wi-Fi' ayarını kontrol et.";
             } finally {

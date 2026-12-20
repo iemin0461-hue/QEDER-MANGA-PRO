@@ -22,6 +22,8 @@ final class PageResult {
     String script;
     final List<Bubble> bubbles = new ArrayList<>();
     long ms; // işleme süresi (tanı için)
+    int ocrLines, deepLines, deepCandidates;
+    String engine;
 
     int drawableCount() {
         int n = 0;
@@ -56,7 +58,9 @@ final class PageResult {
 
     JSONObject toJson() throws Exception {
         JSONObject o = new JSONObject();
-        o.put("v", 2).put("w", w).put("h", h).put("lang", lang == null ? "" : lang).put("script", script == null ? "" : script);
+        o.put("v", 3).put("w", w).put("h", h).put("lang", lang == null ? "" : lang).put("script", script == null ? "" : script);
+        o.put("ms", ms).put("ocr", ocrLines).put("deep", deepLines).put("cand", deepCandidates);
+        if (engine != null) o.put("engine", engine);
         JSONArray bs = new JSONArray();
         for (Bubble b : bubbles) {
             JSONObject j = new JSONObject();
@@ -86,6 +90,11 @@ final class PageResult {
         r.h = o.getInt("h");
         r.lang = emptyToNull(o.optString("lang", ""));
         r.script = emptyToNull(o.optString("script", ""));
+        r.ms = o.optLong("ms", 0);
+        r.ocrLines = o.optInt("ocr", 0);
+        r.deepLines = o.optInt("deep", 0);
+        r.deepCandidates = o.optInt("cand", 0);
+        r.engine = o.has("engine") ? o.optString("engine") : null;
         JSONArray bs = o.getJSONArray("bubbles");
         for (int i = 0; i < bs.length(); i++) {
             JSONObject j = bs.getJSONObject(i);

@@ -2,6 +2,7 @@ package com.qeder.baloncuk;
 
 import com.qeder.baloncuk.core.Bubble;
 import com.qeder.baloncuk.core.BubbleDetector;
+import com.qeder.baloncuk.core.BubbleFinder;
 import com.qeder.baloncuk.core.IRect;
 import com.qeder.baloncuk.core.ScriptDetector;
 import com.qeder.baloncuk.core.Sfx;
@@ -293,6 +294,23 @@ public final class CoreSelfTest {
 
         // Boş giriş
         eq(0, BubbleDetector.detect(px, W, H, new ArrayList<>(), false).size(), "satır yoksa balon yok");
+
+        // Derin tarama: tüm yazılar biliniyorsa aday çıkmamalı
+        List<IRect> all = new ArrayList<>();
+        for (TextLine t : lines) all.add(t.box);
+        eq(0, BubbleFinder.find(px, W, H, all, 8).size(), "derin tarama: okunmuş sayfada aday yok");
+        // OCR ilk balonu ve siyah kutuyu kaçırmış olsun
+        List<IRect> partial = new ArrayList<>();
+        for (TextLine t : lines) if (t.block != 0 && t.block != 1 && t.block != 2) partial.add(t.box);
+        List<BubbleFinder.Candidate> cs = BubbleFinder.find(px, W, H, partial, 8);
+        boolean gotBubble = false, gotBox = false;
+        for (BubbleFinder.Candidate c : cs) {
+            if (c.region.contains(200, 260)) gotBubble = true;
+            if (c.region.contains(450, 470)) gotBox = true;
+        }
+        check(gotBubble, "derin tarama kaçan beyaz balonu buldu: " + cs.size());
+        check(gotBox, "derin tarama kaçan siyah kutuyu buldu");
+        check(cs.size() <= 3, "derin tarama çizimde boş aday üretmez: " + cs.size());
     }
 
     static Bubble find(List<Bubble> bs, int x, int y) {

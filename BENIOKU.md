@@ -23,7 +23,10 @@ yazıyı silip Türkçesini balonun içine yazar. OCR ve çeviri **telefonun iç
 - **Ses efekti sözlüğü:** ドキドキ → güm güm, 쾅 → GÜM!, *SIGH* → (iç çeker)
 - **Filigran atlama:** Discord/site/ekip künyesi çevrilmez
 - **İsim hafızası / sözlük:** "Senpai = Senpai" gibi kurallar, isimler bozulmaz
-- İsteğe bağlı **Gemini** motoru (kendi API anahtarınla, sayfayı bağlamıyla çevirir; hata olursa cihaz içine döner)
+- **Çeviri motorları (v1.1):** Otomatik (varsayılan: cihaz içi model hazırsa internetsiz, model inerken internet
+  çevirisi MyMemory ile anında çevirir), yalnız cihaz içi, yalnız internet, Gemini (kendi anahtarınla, en doğal)
+- **Derin tarama (v1.1):** OCR'ın kaçırdığı balonları resimden bulup büyüterek yeniden okur (beyaz, açık renkli ve siyah kutular)
+- **🩺 Tanı (v1.1):** ⋮ menüsünde veya durum yazısına dokununca; dil, model durumu, motor, OCR/balon sayıları ve hata sebebi
 - Arka planda önden çeviri, "tüm bölümü çevir", çeviriler kaydedilir (tekrar açınca anında gelir)
 
 **Okurken**

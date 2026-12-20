@@ -52,7 +52,10 @@ final class Prefs {
 
     boolean skipCredits() { return bool("skip_credits", true); }
 
-    String engine() { return str("engine", "mlkit"); }
+    /** auto | mlkit | online | gemini */
+    String engine() { return str("engine", "auto"); }
+
+    boolean deepScan() { return bool("deep_scan", true); }
 
     String geminiKey() { return str("gemini_key", "").trim(); }
 
@@ -77,6 +80,7 @@ final class Prefs {
     /** Çeviri sonucunu etkileyen ayarların imzası (değişirse kayıtlı çeviriler geçersiz). */
     String translationSig() {
         String s = engine() + "|" + ("gemini".equals(engine()) ? geminiModel() : "") + "|" + srcLang() + "|" + sfx()
+                + "|" + deepScan()
                 + "|" + skipCredits() + "|" + upper() + "|" + glossary().hashCode();
         return Integer.toHexString(s.hashCode());
     }

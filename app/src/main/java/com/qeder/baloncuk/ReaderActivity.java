@@ -75,7 +75,8 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
     // Arayüz
     private ReaderView view;
     private LinearLayout topBar, bottomBar, card;
-    private TextView titleTv, langTv, statusTv, pageTv, nextChip, loadingTv;
+    private TextView titleTv, langTv, statusTv, pageTv, nextChip, loadingTv, pill;
+    private String statusText = "";
     private View loading;
     private SeekBar seek;
     private TextView translateChip, mapChip;
@@ -84,7 +85,9 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
     private final Paint mapPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mapText = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Runnable clearStatus = () -> {
+        statusText = "";
         if (statusTv != null) statusTv.setText("");
+        updatePill();
     };
 
     @Override
@@ -173,6 +176,17 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
         statusTv.setEllipsize(TextUtils.TruncateAt.END);
         topBar.addView(statusTv);
         root.addView(topBar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        statusTv.setOnClickListener(v -> showDiagnostics());
+
+        // Çubuklar gizliyken de görünen durum hapı (hata ve ilerleme kaybolmasın)
+        pill = Ui.text(this, "", 12, Ui.TEXT, false);
+        pill.setMaxLines(3);
+        pill.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        pill.setVisibility(View.GONE);
+        pill.setOnClickListener(v -> showDiagnostics());
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        plp.setMargins(Ui.dp(this, 16), Ui.dp(this, 30), Ui.dp(this, 16), 0);
+        root.addView(pill, plp);
 
         // Alt çubuk
         bottomBar = Ui.col(this);
@@ -253,6 +267,9 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) card.getLayoutParams();
             lp.bottomMargin = bottom + Ui.dp(this, 20);
             card.setLayoutParams(lp);
+            FrameLayout.LayoutParams pl = (FrameLayout.LayoutParams) pill.getLayoutParams();
+            pl.topMargin = Math.max(top, Ui.dp(this, 12)) + Ui.dp(this, 8);
+            pill.setLayoutParams(pl);
         });
     }
 
@@ -275,6 +292,17 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
                     | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
         }
         d.setSystemUiVisibility(flags);
+        updatePill();
+    }
+
+    private void updatePill() {
+        if (pill == null) return;
+        boolean show = !barsVisible() && statusText != null && !statusText.isEmpty();
+        pill.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) return;
+        pill.setText(statusText);
+        boolean err = statusText.startsWith("⚠");
+        pill.setBackground(Ui.round(err ? 0xEEB3261E : 0xCC101018, Ui.dp(this, 14)));
     }
 
     private boolean barsVisible() {
@@ -480,10 +508,36 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
         });
     }
 
+    @Override
+    public void onModelReady(String lg) {
+        ui.post(() -> {
+            if (destroyed) return;
+            setStatus("✓ Cihaz içi çeviri modeli hazır (" + Ui.langName(lg) + " → Türkçe), artık internetsiz çevirir");
+            if (!failedT.isEmpty()) {
+                failedT.clear();
+                onPageChanged(view.getCurrent());
+                view.invalidate();
+            }
+        });
+    }
+
+    @Override
+    public void onModelError(String lg, String err) {
+        ui.post(() -> {
+            if (destroyed) return;
+            boolean usesOnline = "auto".equals(prefs.engine());
+            setStatus("⚠ Cihaz içi model inmedi: " + err + (usesOnline ? " — internet çevirisi kullanılıyor" : ""));
+        });
+    }
+
     private void setStatus(String s) {
-        statusTv.setText(s);
+        statusText = s == null ? "" : s;
+        statusTv.setText(statusText);
         ui.removeCallbacks(clearStatus);
-        if (s != null && (s.startsWith("✓") || s.startsWith("Bu sayfada"))) ui.postDelayed(clearStatus, 6000);
+        if (statusText.startsWith("✓") || statusText.startsWith("Bu sayfada") || statusText.startsWith("Orijinal")) {
+            ui.postDelayed(clearStatus, 5000);
+        }
+        updatePill();
     }
 
     // ---------------- ReaderView.Listener ----------------
@@ -602,7 +656,9 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
         cardPage = page;
         cardBubble = b;
         card.removeAllViews();
+        PageResult pr = worker == null ? null : worker.result(page);
         String head = "Balon • " + Ui.flag(b.lang) + " " + Ui.langName(b.lang)
+                + (pr != null && pr.engine != null && !b.sfx && !b.edited ? " • " + pr.engine : "")
                 + (b.sfx ? " • ses efekti" : "") + (b.credit ? " • filigran (çevrilmedi)" : "")
                 + (b.closed ? "" : " • balonsuz yazı") + (b.edited ? " • elle düzeltildi" : "");
         card.addView(Ui.text(this, head, 12, Ui.MUTED, false));
@@ -793,6 +849,7 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
         pm.getMenu().add(0, 4, 0, "Sayfayı resim olarak kaydet");
         pm.getMenu().add(0, 5, 0, "Çevrilmiş bölümü CBZ olarak dışa aktar");
         if (hasNextChapter()) pm.getMenu().add(0, 6, 0, "Sonraki bölüm");
+        pm.getMenu().add(0, 8, 0, "🩺 Tanı (çeviri neden çalışmıyor?)");
         pm.getMenu().add(0, 7, 0, "Ayarlar");
         pm.setOnMenuItemClickListener(it -> {
             switch (it.getItemId()) {
@@ -803,6 +860,7 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
                 case 5: createDoc(REQ_CBZ, "application/zip", safeName(spec.title) + "_TR.cbz"); break;
                 case 6: openNext(); break;
                 case 7: startActivity(new Intent(this, SettingsActivity.class)); break;
+                case 8: showDiagnostics(); break;
                 default: break;
             }
             return true;
@@ -853,6 +911,80 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
         inFlightT.clear();
         failedT.clear();
         view.invalidate();
+    }
+
+    // ---------------- Tanı ----------------
+
+    private void showDiagnostics() {
+        if (worker == null || chapter == null) return;
+        final int page = view.getCurrent();
+        final String lastStatus = statusText;
+        new Thread(() -> {
+            StringBuilder sb = new StringBuilder();
+            String ver = "?";
+            try {
+                ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (Exception ignored) { }
+            sb.append("Baloncuk ").append(ver).append(" • sayfa ").append(page + 1).append("/").append(chapter.count()).append('\n');
+            String forced = prefs.srcLang();
+            sb.append("Kaynak dil: ").append("auto".equals(forced) ? "otomatik" : Ui.langName(forced) + " (sabit)");
+            String ls = worker.ocr.lockedScript(), ll = worker.ocr.lockedLang();
+            sb.append(" • algılanan: ").append(ll == null ? "henüz yok" : Ui.langName(ll) + " [" + ls + "]").append('\n');
+            String eng = prefs.engine();
+            sb.append("Çeviri motoru ayarı: ").append("auto".equals(eng) ? "Otomatik" : "mlkit".equals(eng) ? "Cihaz içi"
+                    : "online".equals(eng) ? "İnternet" : "Gemini").append('\n');
+            String src = TranslatorEngine.mlkitLang(ll == null ? ("auto".equals(forced) ? "en" : forced) : ll);
+            boolean ready = worker.tr.isReady(src);
+            sb.append("Cihaz içi model (").append(Ui.langName(src)).append(" → Türkçe): ")
+                    .append(ready ? "✓ indirildi" : worker.tr.isDownloading(src)
+                            ? "iniyor… " + worker.tr.downloadSeconds(src) + " sn" : "yok").append('\n');
+            if (worker.tr.lastModelError != null) sb.append("Model hatası: ").append(worker.tr.lastModelError).append('\n');
+            if (worker.tr.lastError != null) sb.append("Son çeviri sorunu: ").append(worker.tr.lastError).append('\n');
+            if (worker.tr.lastGeminiError != null) sb.append("Gemini: ").append(worker.tr.lastGeminiError).append('\n');
+            if (worker.lastError != null) sb.append("Son hata: ").append(worker.lastError).append('\n');
+            PageResult r = worker.result(page);
+            if (r == null) {
+                sb.append("\nBu sayfa henüz işlenmedi").append(failedT.contains(page) ? " (hata verdi)" : inFlightT.contains(page) ? " (kuyrukta)" : "").append('\n');
+            } else {
+                int closed = 0, open = 0, tr = 0, sfx = 0, credit = 0, skip = 0;
+                for (Bubble b : r.bubbles) {
+                    if (b.closed) closed++; else open++;
+                    if (b.sfx) sfx++;
+                    if (b.credit) credit++;
+                    if (b.skip) skip++;
+                    if (b.drawable()) tr++;
+                }
+                sb.append("\nOCR: ").append(r.ocrLines).append(" satır");
+                if (prefs.deepScan()) sb.append(" + derin tarama ").append(r.deepLines).append(" satır (").append(r.deepCandidates).append(" aday)");
+                sb.append('\n');
+                sb.append("Balon: ").append(r.bubbles.size()).append(" (kapalı ").append(closed).append(", balonsuz ").append(open)
+                        .append(")\nÇizilen çeviri: ").append(tr).append(" • efekt ").append(sfx).append(" • filigran ")
+                        .append(credit).append(" • atlanan ").append(skip).append('\n');
+                sb.append("Bu sayfada motor: ").append(r.engine == null ? "-" : r.engine)
+                        .append(" • süre ").append(String.format(Locale.ROOT, "%.1f", r.ms / 1000.0)).append(" sn\n");
+            }
+            if (lastStatus != null && !lastStatus.isEmpty()) sb.append("Durum: ").append(lastStatus).append('\n');
+            final String text = sb.toString();
+            ui.post(() -> {
+                if (destroyed) return;
+                TextView tv = Ui.text(this, text, 13, 0xFF222222, false);
+                tv.setTextIsSelectable(true);
+                tv.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
+                ScrollView sv = new ScrollView(this);
+                sv.addView(tv);
+                new AlertDialog.Builder(this)
+                        .setTitle("🩺 Tanı")
+                        .setView(sv)
+                        .setPositiveButton("Yeniden çevir", (d, w) -> retranslate(page))
+                        .setNeutralButton("Kopyala", (d, w) -> {
+                            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("tani", text));
+                            Toast.makeText(this, "Kopyalandı — bana yapıştırabilirsin", Toast.LENGTH_SHORT).show();
+                        })
+                        .setNegativeButton("Kapat", null)
+                        .show();
+            });
+        }, "baloncuk-diag").start();
     }
 
     // ---------------- Bölüm geçişi ----------------
