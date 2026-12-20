@@ -26,6 +26,8 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
 
 /**
@@ -79,10 +81,20 @@ public class CaptureService extends Service implements OverlayManager.Callbacks 
     private boolean lastFragEmpty = true;
     private int lastTop = -1, lastHeight = -1;
     private String lastShown = null;
+    private long lastSnapAt = 0;
+    private int blackFrames = 0;
+
+    // Tanı satırı parçaları (bg yazar, ana iş parçacığı gösterir)
+    private volatile String dFrame = "\u2014", dOcr = "\u2014", dModel, dTr = "\u2014";
+    private String lastDiagLine = "";
 
     // Yalnızca ana iş parçacığında kullanılır
     private int appliedTextSp = -1;
     private boolean appliedShowOrig = false;
+    private boolean appliedDiag = true;
+
+    /** Son taranan bölge buraya kaydedilir; ayar ekranından görülebilir. */
+    static final String SNAP_FILE = "son_tarama.png";
 
     @Override
     public IBinder onBind(Intent intent) { return null; }
@@ -145,8 +157,10 @@ public class CaptureService extends Service implements OverlayManager.Callbacks 
         overlay = new OverlayManager(this, this);
         appliedTextSp = Prefs.textSp(this);
         appliedShowOrig = Prefs.showOriginal(this);
+        appliedDiag = Prefs.diag(this);
+        dModel = getString(R.string.diag_model_loading);
         try {
-            overlay.show(Prefs.secureOverlay(this), appliedTextSp, defaultOverlayY(), appliedShowOrig);
+            overlay.show(Prefs.secureOverlay(this), appliedTextSp, defaultOverlayY(), appliedShowOrig, appliedDiag);
             overlay.setText(getString(R.string.overlay_starting), null);
         } catch (Exception e) {
             Log.w(TAG, "overlay", e);
@@ -158,13 +172,20 @@ public class CaptureService extends Service implements OverlayManager.Callbacks 
         // 5) OCR + çeviri
         pipeline = new Pipeline(Prefs.srcLang(this));
         assembler = new SubtitleAssembler(Prefs.sentenceMode(this), Prefs.clearAfterMs(this));
+        final Pipeline pl = pipeline;
         pipeline.prepareModel(
                 () -> {
-                    // Model sonradan indiyse ekrandaki altyazıyı hemen çevir
-                    forceRetranslate = true;
+                    dModel = getString(R.string.diag_model_ok);
+                    // Modeli belleğe ısıt, sonra ekrandaki altyazıyı hemen çevir
+                    if (bg != null) bg.post(() -> { pl.warmUp(); forceRetranslate = true; });
                     if (overlay != null && lastShown == null) overlay.setText(getString(R.string.overlay_ready), null);
+                    postDiag();
                 },
-                err -> { if (overlay != null) overlay.setText(getString(R.string.overlay_model_fail, err), null); });
+                err -> {
+                    dModel = getString(R.string.diag_model_fail, err);
+                    if (overlay != null) overlay.setText(getString(R.string.overlay_model_fail, err), null);
+                    postDiag();
+                });
 
         bg.postDelayed(tick, 400);
         return START_NOT_STICKY;
@@ -314,7 +335,15 @@ public class CaptureService extends Service implements OverlayManager.Callbacks 
                 regionBmp = Bitmap.createBitmap(w, rh, Bitmap.Config.ARGB_8888);
             }
             regionBmp.copyPixelsFromBuffer(ByteBuffer.wrap(regionBytes, 0, need));
-            return diff.changed(diff.signature(regionBytes, w, rh), DIFF_THRESHOLD) ? 1 : 0;
+            int[] sig = diff.signature(regionBytes, w, rh);
+            if (FrameDiff.isBlack(sig)) {
+                blackFrames++;
+                dFrame = getString(R.string.diag_frame_black);
+            } else {
+                blackFrames = 0;
+                dFrame = getString(R.string.diag_frame_ok, w, rh);
+            }
+            return diff.changed(sig, DIFF_THRESHOLD) ? 1 : 0;
         } catch (Exception e) {
             Log.w(TAG, "grab", e);
             return -1;
@@ -356,15 +385,39 @@ public class CaptureService extends Service implements OverlayManager.Callbacks 
         int state = grabRegion(top, height);
         if (state < 0) return;
 
+        // Görüntü simsiyahsa OCR'ın anlamı yok: kullanıcıya nedenini söyle
+        if (blackFrames >= 3) {
+            if (blackFrames == 3) {
+                final String hint = getString(Prefs.secureOverlay(this) ? R.string.hint_black_secure : R.string.hint_black_drm);
+                main.post(() -> { if (overlay != null && !paused) overlay.setText(hint, null); });
+                lastShown = null;
+            }
+            saveSnapshot(now);
+            postDiag();
+            return;
+        }
+
         String cur;
-        if (state == 0 && now - lastOcrAt < FORCE_OCR_MS) {
+        if (state == 0 && now - lastOcrAt < FORCE_OCR_MS && !forceRetranslate) {
             // Bölge aynı: OCR yok. Altyazı daha önce kaybolduysa temizleme zamanlayıcısını ilerlet.
             if (!lastFragEmpty) return;
             cur = assembler.feed("", now);
         } else {
             lastOcrAt = now;
-            String frag = TextUtil.clean(pipeline.recognize(regionBmp));
+            saveSnapshot(now);
+            long t0 = SystemClock.uptimeMillis();
+            String frag;
+            try {
+                frag = TextUtil.clean(pipeline.recognize(regionBmp));
+            } catch (Exception e) {
+                dOcr = getString(R.string.diag_error, shortErr(e));
+                postDiag();
+                return;
+            }
+            long ocrMs = SystemClock.uptimeMillis() - t0;
             lastFragEmpty = !TextUtil.looksLikeText(frag);
+            dOcr = lastFragEmpty ? getString(R.string.diag_ocr_none, ocrMs)
+                    : getString(R.string.diag_ocr_text, ellipsize(frag, 22), ocrMs);
             cur = assembler.feed(frag, now);
         }
         if (cur == null && forceRetranslate && assembler.hasText()) {
@@ -372,6 +425,7 @@ public class CaptureService extends Service implements OverlayManager.Callbacks 
             lastShown = null;
         }
         forceRetranslate = false;
+        postDiag();
         if (cur == null) return;
 
         if (cur.isEmpty()) {
@@ -380,27 +434,83 @@ public class CaptureService extends Service implements OverlayManager.Callbacks 
             return;
         }
         if (cur.equals(lastShown)) return;
-        lastShown = cur;
 
         String text = (Prefs.fixCase(this) && TextUtil.isMostlyUpper(cur))
                 ? TextUtil.sentenceCase(cur, Prefs.srcLang(this)) : cur;
-        String tr = pipeline.translate(text);
+        String tr = null;
+        if (pipeline.modelReady) {
+            long t0 = SystemClock.uptimeMillis();
+            try {
+                tr = pipeline.translate(text);
+                dTr = getString(R.string.diag_tr_ok, SystemClock.uptimeMillis() - t0);
+            } catch (Exception e) {
+                // v1.0.2 hatası: burada "gösterildi" işaretlenip bir daha denenmiyordu.
+                // Artık işaretlenmiyor; sonraki taramada aynı metin yeniden denenir.
+                dTr = getString(R.string.diag_error, shortErr(e));
+                tr = null;
+                forceRetranslate = true;   // bir sonraki taramada tekrar dene
+            }
+        } else {
+            dTr = getString(R.string.diag_tr_wait);
+        }
+        postDiag();
+
         final String shownMain = tr != null ? tr : getString(R.string.overlay_model_wait, text);
         final String shownOrig = text;
+        if (tr != null) lastShown = cur;   // yalnızca başarılı çeviri "gösterildi" sayılır
         main.post(() -> {
             if (overlay != null && !paused) overlay.setText(shownMain, shownOrig);
         });
+    }
+
+    private static String shortErr(Exception e) {
+        Throwable t = e;
+        if (t.getCause() != null) t = t.getCause();
+        String m = t.getClass().getSimpleName();
+        if (t.getMessage() != null) m += ": " + t.getMessage();
+        return ellipsize(m, 40);
+    }
+
+    private static String ellipsize(String s, int max) {
+        if (s == null) return "";
+        return s.length() <= max ? s : s.substring(0, max - 1) + "\u2026";
+    }
+
+    /** Tanı satırını balona yazar (yalnızca değiştiyse). */
+    private void postDiag() {
+        if (main == null) return;
+        final String line = getString(R.string.diag_line, dFrame, dOcr, dModel, dTr);
+        if (line.equals(lastDiagLine)) return;
+        lastDiagLine = line;
+        main.post(() -> { if (overlay != null) overlay.setDiag(line); });
+    }
+
+    /** En fazla 3 sn'de bir, taranan bölgeyi PNG olarak kaydeder (ayar ekranında "Son tarama"). */
+    private void saveSnapshot(long now) {
+        if (regionBmp == null || now - lastSnapAt < 3000) return;
+        lastSnapAt = now;
+        File f = new File(getFilesDir(), SNAP_FILE);
+        File tmp = new File(getFilesDir(), SNAP_FILE + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            regionBmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+        } catch (Exception e) {
+            return;
+        }
+        //noinspection ResultOfMethodCallIgnored
+        tmp.renameTo(f);
     }
 
     /** Ayar ekranında yazı boyutu / orijinali göster değişirse balona uygula. */
     private void syncStyle() {
         final int sp = Prefs.textSp(this);
         final boolean orig = Prefs.showOriginal(this);
-        if (sp == appliedTextSp && orig == appliedShowOrig) return;
+        final boolean dg = Prefs.diag(this);
+        if (sp == appliedTextSp && orig == appliedShowOrig && dg == appliedDiag) return;
         main.post(() -> {
             appliedTextSp = sp;
             appliedShowOrig = orig;
-            if (overlay != null) overlay.applyStyle(sp, orig);
+            appliedDiag = dg;
+            if (overlay != null) overlay.applyStyle(sp, orig, dg);
         });
     }
 

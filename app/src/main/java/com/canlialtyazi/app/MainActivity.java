@@ -4,16 +4,21 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -22,6 +27,8 @@ import android.widget.Toast;
 import com.google.mlkit.common.model.RemoteModelManager;
 import com.google.mlkit.nl.translate.TranslateLanguage;
 import com.google.mlkit.nl.translate.TranslateRemoteModel;
+
+import java.io.File;
 
 /** Ayar ve başlatma ekranı. AndroidX kullanılmaz: sade, küçük APK. */
 public class MainActivity extends Activity {
@@ -65,6 +72,12 @@ public class MainActivity extends Activity {
         bindCheck(R.id.cbOriginal, Prefs.SHOW_ORIGINAL, Prefs.showOriginal(this));
         bindCheck(R.id.cbCase, Prefs.FIX_CASE, Prefs.fixCase(this));
         bindCheck(R.id.cbSecure, Prefs.SECURE_OVERLAY, Prefs.secureOverlay(this));
+        bindCheck(R.id.cbDiag, Prefs.DIAG, Prefs.diag(this));
+
+        Button btnTestTr = findViewById(R.id.btnTestTr);
+        btnTestTr.setOnClickListener(v -> testTranslation());
+        Button btnLastScan = findViewById(R.id.btnLastScan);
+        btnLastScan.setOnClickListener(v -> showLastScan());
 
         Button btnResetPos = findViewById(R.id.btnResetPos);
         btnResetPos.setOnClickListener(v -> {
@@ -209,6 +222,50 @@ public class MainActivity extends Activity {
                     Toast.makeText(this, R.string.model_ready, Toast.LENGTH_SHORT).show();
                 })
                 .addOnFailureListener(e -> tvModel.setText(getString(R.string.model_fail, String.valueOf(e.getMessage()))));
+    }
+
+    // ------------------------------------------------------------------ sorun giderme
+
+    /** Çeviriyi ekran yakalama/OCR olmadan dener: sorun çeviride mi, okumada mı ayırır. */
+    private void testTranslation() {
+        final TextView out = findViewById(R.id.tvTestResult);
+        final EditText et = findViewById(R.id.etTest);
+        final String text = et.getText().toString().trim();
+        if (text.isEmpty()) return;
+        final String lang = Prefs.srcLang(this);
+        out.setText(R.string.test_running);
+        new Thread(() -> {
+            long t0 = SystemClock.uptimeMillis();
+            String msg;
+            try {
+                String tr = Pipeline.testTranslate(lang, text);
+                msg = getString(R.string.test_ok, SystemClock.uptimeMillis() - t0, tr);
+            } catch (Exception e) {
+                Throwable c = e.getCause() != null ? e.getCause() : e;
+                msg = getString(R.string.test_fail, c.getClass().getSimpleName() + ": " + c.getMessage());
+            }
+            final String m = msg;
+            runOnUiThread(() -> {
+                out.setText(m);
+                refreshModelState();
+            });
+        }, "ceviri-testi").start();
+    }
+
+    /** Servisin en son taradığı şeridi gösterir (yanlış bölge / siyah görüntü teşhisi). */
+    private void showLastScan() {
+        ImageView iv = findViewById(R.id.ivLastScan);
+        TextView info = findViewById(R.id.tvLastScan);
+        File f = new File(getFilesDir(), CaptureService.SNAP_FILE);
+        Bitmap b = f.exists() ? BitmapFactory.decodeFile(f.getAbsolutePath()) : null;
+        if (b == null) {
+            iv.setVisibility(View.GONE);
+            info.setText(R.string.last_scan_none);
+            return;
+        }
+        iv.setImageBitmap(b);
+        iv.setVisibility(View.VISIBLE);
+        info.setText(R.string.last_scan_info);
     }
 
     // ------------------------------------------------------------------ başlat

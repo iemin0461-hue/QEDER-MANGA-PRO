@@ -133,6 +133,63 @@
             style="@style/Btn"
             android:text="@string/btn_reset_pos" />
 
+        <TextView
+            style="@style/Section"
+            android:text="@string/section_debug" />
+
+        <CheckBox
+            android:id="@+id/cbDiag"
+            style="@style/Check"
+            android:text="@string/cb_diag" />
+
+        <TextView
+            style="@style/Label"
+            android:text="@string/label_test"
+            android:textColor="@color/text_dim" />
+
+        <EditText
+            android:id="@+id/etTest"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="@color/card"
+            android:inputType="textMultiLine"
+            android:minHeight="48dp"
+            android:padding="10dp"
+            android:text="@string/test_sample"
+            android:textColor="@color/text"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/btnTestTr"
+            style="@style/Btn"
+            android:text="@string/btn_test_tr" />
+
+        <TextView
+            android:id="@+id/tvTestResult"
+            style="@style/Label"
+            android:textIsSelectable="true" />
+
+        <Button
+            android:id="@+id/btnLastScan"
+            style="@style/Btn"
+            android:text="@string/btn_last_scan" />
+
+        <ImageView
+            android:id="@+id/ivLastScan"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:adjustViewBounds="true"
+            android:background="@color/card"
+            android:contentDescription="@string/btn_last_scan"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvLastScan"
+            style="@style/Label"
+            android:textColor="@color/text_dim" />
+
         <Button
             android:id="@+id/btnStart"
             style="@style/Btn"

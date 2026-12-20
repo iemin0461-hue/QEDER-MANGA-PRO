@@ -17,6 +17,7 @@ final class Prefs {
     static final String SECURE_OVERLAY = "secure_overlay";
     static final String OVERLAY_Y = "overlay_y";
     static final String CLEAR_AFTER_MS = "clear_after_ms";
+    static final String DIAG = "diag";
 
     /** Kaynak dil kodları (ML Kit Latin OCR ile okunabilen diller). */
     static final String[] LANG_CODES = {"en", "es", "fr", "de", "pt", "it"};
@@ -38,6 +39,8 @@ final class Prefs {
     static boolean fixCase(Context c) { return sp(c).getBoolean(FIX_CASE, true); }
     static boolean secureOverlay(Context c) { return sp(c).getBoolean(SECURE_OVERLAY, true); }
     static int overlayY(Context c) { return sp(c).getInt(OVERLAY_Y, -1); }
+    /** Balonun altında aşama aşama durum satırı (kare / OCR / model / çeviri). */
+    static boolean diag(Context c) { return sp(c).getBoolean(DIAG, true); }
     static int clearAfterMs(Context c) { return clamp(sp(c).getInt(CLEAR_AFTER_MS, 3500), 1000, 15000); }
 
     static void putInt(Context c, String key, int v) { sp(c).edit().putInt(key, v).apply(); }

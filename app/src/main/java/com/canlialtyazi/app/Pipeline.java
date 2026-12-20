@@ -80,7 +80,8 @@ final class Pipeline {
 
     /** Bitmap'teki altyazı satırlarını okur ve okuma sırasıyla birleştirir. */
     String recognize(Bitmap bmp) throws Exception {
-        Text result = Tasks.await(recognizer.process(InputImage.fromBitmap(bmp, 0)), 3, TimeUnit.SECONDS);
+        // İlk çağrı OCR modelini belleğe yükler, yavaş telefonda birkaç saniye sürebilir
+        Text result = Tasks.await(recognizer.process(InputImage.fromBitmap(bmp, 0)), 15, TimeUnit.SECONDS);
         return joinLines(result);
     }
 
@@ -104,11 +105,35 @@ final class Pipeline {
             String hit = cache.get(text);
             if (hit != null) return hit;
         }
-        String out = Tasks.await(translator.translate(text), 5, TimeUnit.SECONDS);
+        // v1.0.2 hatası: 5 sn çok kısaydı, ilk çeviri (model belleğe yüklenirken) zaman aşımına düşüyordu
+        String out = Tasks.await(translator.translate(text), 30, TimeUnit.SECONDS);
         if (out != null) {
             synchronized (cache) { cache.put(text, out); }
         }
         return out;
+    }
+
+    /** Model indikten sonra bir kez çağrılır: ilk gerçek altyazıda bekleme olmasın (bg iş parçacığı). */
+    void warmUp() {
+        try { Tasks.await(translator.translate("Hello."), 60, TimeUnit.SECONDS); } catch (Exception ignored) { }
+    }
+
+    /**
+     * Ayar ekranındaki "Çeviriyi dene" için: gerekirse modeli indirir ve tek cümle çevirir.
+     * Ekran yakalama ve OCR'dan bağımsız olduğu için sorunun çeviride mi olduğunu ayırır.
+     * Arka plan iş parçacığından çağrılmalı.
+     */
+    static String testTranslate(String srcLang, String text) throws Exception {
+        Translator t = Translation.getClient(new TranslatorOptions.Builder()
+                .setSourceLanguage(resolveLang(srcLang))
+                .setTargetLanguage(TranslateLanguage.TURKISH)
+                .build());
+        try {
+            Tasks.await(t.downloadModelIfNeeded(new DownloadConditions.Builder().build()), 300, TimeUnit.SECONDS);
+            return Tasks.await(t.translate(text), 60, TimeUnit.SECONDS);
+        } finally {
+            try { t.close(); } catch (Exception ignored) { }
+        }
     }
 
     void close() {

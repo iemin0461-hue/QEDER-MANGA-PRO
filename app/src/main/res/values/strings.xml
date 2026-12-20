@@ -64,6 +64,34 @@
     <string name="err_projection">Ekran yakalama başlatılamadı</string>
     <string name="err_overlay">Balon açılamadı: ekran üstü iznini kontrol et</string>
 
+
+    <!-- v1.0.3: sorun giderme -->
+    <string name="section_debug">Sorun giderme</string>
+    <string name="cb_diag">Balonda tanı satırını göster (Kare / OCR / Model / Çeviri)</string>
+    <string name="label_test">Çeviriyi tek başına dene (ekran yakalamadan bağımsız):</string>
+    <string name="test_sample">He packed the car to the roof, and that is how I ended up here.</string>
+    <string name="btn_test_tr">Çeviriyi dene</string>
+    <string name="test_running">Çevriliyor… (model yoksa önce iner, biraz sürebilir)</string>
+    <string name="test_ok">✓ Çeviri çalışıyor (%1$d ms):\n%2$s</string>
+    <string name="test_fail">✗ Çeviri hatası: %1$s</string>
+    <string name="btn_last_scan">Son taranan görüntüyü göster</string>
+    <string name="last_scan_none">Henüz tarama yok. Önce BAŞLAT ile çalıştırıp videoyu aç.</string>
+    <string name="last_scan_info">Uygulamanın gördüğü şerit bu. Altyazı burada görünmüyorsa bölgeyi kaydır. Simsiyahsa görüntü yakalanamıyor.</string>
+
+    <string name="diag_line">Kare: %1$s\nOCR: %2$s\nModel: %3$s | Çeviri: %4$s</string>
+    <string name="diag_frame_ok">✓ %1$dx%2$d</string>
+    <string name="diag_frame_black">SİYAH ⚠</string>
+    <string name="diag_ocr_none">yazı yok (%1$d ms)</string>
+    <string name="diag_ocr_text">\"%1$s\" (%2$d ms)</string>
+    <string name="diag_model_loading">iniyor…</string>
+    <string name="diag_model_ok">hazır ✓</string>
+    <string name="diag_model_fail">HATA %1$s</string>
+    <string name="diag_tr_ok">✓ %1$d ms</string>
+    <string name="diag_tr_wait">model bekleniyor</string>
+    <string name="diag_error">hata: %1$s</string>
+    <string name="hint_black_secure">⚠ Ekran siyah yakalanıyor. Ayarlarda \"Çeviri balonunu taramadan gizle\" seçeneğini kapatıp yeniden başlat.</string>
+    <string name="hint_black_drm">⚠ Ekran siyah yakalanıyor. Bu uygulama/site videoyu korumalı oynatıyor olabilir; korumalı videolarda ekran okunamaz.</string>
+
     <string-array name="src_lang_names">
         <item>İngilizce</item>
         <item>İspanyolca</item>

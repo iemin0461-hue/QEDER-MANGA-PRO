@@ -39,6 +39,14 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           printf 'sdk.dir=%s\n' "$SDK" > local.properties
 
+      # Her derlemede aynı imza: güncellemeler eskisinin üstüne kurulur (ayarlar korunur).
+      # Not: GitHub önbelleği 7 gün hiç derleme olmazsa silinir; o zaman bir kez kaldır-kur gerekir.
+      - name: Sabit imza anahtari
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: canli-altyazi-debug-keystore-v1
+
       - name: Testler ve APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
 

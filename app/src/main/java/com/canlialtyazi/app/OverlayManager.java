@@ -42,9 +42,11 @@ final class OverlayManager {
     private LinearLayout root;
     private TextView tvMain;
     private TextView tvOrig;
+    private TextView tvDiag;
     private TextView btnPause;
     private WindowManager.LayoutParams lp;
     private boolean showOriginal;
+    private boolean showDiag;
 
     OverlayManager(Context ctx, Callbacks cb) {
         this.ctx = ctx;
@@ -74,9 +76,10 @@ final class OverlayManager {
                 ctx.getResources().getDisplayMetrics());
     }
 
-    void show(boolean secure, int textSp, int yPx, boolean showOrig) {
+    void show(boolean secure, int textSp, int yPx, boolean showOrig, boolean diag) {
         if (root != null) return;
         this.showOriginal = showOrig;
+        this.showDiag = diag;
         int[] scr = realScreenSize(ctx);
 
         root = new LinearLayout(ctx);
@@ -101,8 +104,15 @@ final class OverlayManager {
         tvOrig.setTextColor(Color.argb(200, 200, 200, 210));
         tvOrig.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(10, textSp - 6));
         tvOrig.setVisibility(View.GONE);
+        // Tanı satırı: hangi aşamanın çalışıp hangisinin takıldığını gösterir
+        tvDiag = new TextView(ctx);
+        tvDiag.setTextColor(Color.rgb(255, 214, 102));
+        tvDiag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvDiag.setTypeface(Typeface.MONOSPACE);
+        tvDiag.setVisibility(diag ? View.VISIBLE : View.GONE);
         texts.addView(tvMain);
         texts.addView(tvOrig);
+        texts.addView(tvDiag);
         root.addView(texts, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         LinearLayout btns = new LinearLayout(ctx);
@@ -193,7 +203,7 @@ final class OverlayManager {
         if (root == null) return;
         tvMain.setText("\u2026");
         tvOrig.setVisibility(View.GONE);
-        root.setAlpha(0.55f);
+        root.setAlpha(showDiag ? 0.9f : 0.55f);
     }
 
     void setPaused(boolean paused) {
@@ -203,9 +213,16 @@ final class OverlayManager {
         else setIdle();
     }
 
-    void applyStyle(int textSp, boolean showOrig) {
+    void setDiag(String line) {
+        if (root == null || tvDiag == null) return;
+        tvDiag.setText(line);
+    }
+
+    void applyStyle(int textSp, boolean showOrig, boolean diag) {
         if (root == null) return;
         this.showOriginal = showOrig;
+        this.showDiag = diag;
+        tvDiag.setVisibility(diag ? View.VISIBLE : View.GONE);
         tvMain.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
         tvOrig.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(10, textSp - 6));
         if (!showOrig) tvOrig.setVisibility(View.GONE);

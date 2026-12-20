@@ -112,6 +112,12 @@ public class LogicTest {
             ok("fd-text", fd.changed(fd.signature(img3, w, h), 12));
             ok("fd-sameText", !fd.changed(fd.signature(img3, w, h), 12));
             ok("fd-textGone", fd.changed(fd.signature(img1, w, h), 12));
+            // Siyah kare algılama (DRM / güvenli pencere engeli)
+            byte[] black = new byte[w * h * 4];
+            ok("black1", FrameDiff.isBlack(fd.signature(black, w, h)));
+            ok("black2", !FrameDiff.isBlack(fd.signature(img1, w, h)));
+            ok("black3", !FrameDiff.isBlack(fd.signature(img3, w, h)));
+            eq("lum", FrameDiff.meanLuminance(fd.signature(img1, w, h)), 40);
 
 
             // --- LineJoiner: Hanimax ekranındaki gerçek düzen (1080 genişlik, bölge kırpılmış) ---

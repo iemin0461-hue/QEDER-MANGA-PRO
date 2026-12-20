@@ -41,6 +41,22 @@ public final class FrameDiff {
         return sum;
     }
 
+    /** İmzanın ortalama parlaklığı (0-255). ~0 ise yakalanan görüntü simsiyahtır. */
+    public static int meanLuminance(int[] sig) {
+        if (sig == null || sig.length == 0) return 0;
+        long t = 0;
+        for (int v : sig) t += v;
+        return (int) (t / sig.length);
+    }
+
+    /** Bölge tamamen siyah mı? (DRM korumalı video ya da güvenli pencere engeli belirtisi) */
+    public static boolean isBlack(int[] sig) {
+        if (sig == null || sig.length == 0) return false;
+        int max = 0;
+        for (int v : sig) max = Math.max(max, v);
+        return max <= 6;
+    }
+
     /**
      * @param threshold hücre başına parlaklık farkı eşiği (0-255). 12 iyi bir başlangıç.
      * @return bölge anlamlı derecede değiştiyse true. İlk karede her zaman true.
