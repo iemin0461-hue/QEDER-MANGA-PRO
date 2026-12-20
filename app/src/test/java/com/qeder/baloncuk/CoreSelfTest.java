@@ -311,6 +311,68 @@ public final class CoreSelfTest {
         check(gotBubble, "derin tarama kaçan beyaz balonu buldu: " + cs.size());
         check(gotBox, "derin tarama kaçan siyah kutuyu buldu");
         check(cs.size() <= 3, "derin tarama çizimde boş aday üretmez: " + cs.size());
+
+        edgeCaseTests();
+    }
+
+    /** Gerçek sayfalarda görülen zor durumlar. */
+    static void edgeCaseTests() {
+        final int WHITE = 0xFFFFFFFF, BLACK = 0xFF000000;
+        // 1) Beyaz zeminde kenarlı balon; OCR kutusu balon kenarına taşıyor
+        int w = 300, h = 200;
+        int[] px = new int[w * h];
+        Arrays.fill(px, WHITE);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                double dx = (x - 150) / 110.0, dy = (y - 100) / 60.0, dx2 = (x - 150) / 113.0, dy2 = (y - 100) / 63.0;
+                double d = dx * dx + dy * dy, d2 = dx2 * dx2 + dy2 * dy2;
+                if (d > 1 && d2 <= 1) px[y * w + x] = BLACK;
+            }
+        }
+        for (int x = 75; x < 236; x += 12) for (int y = 90; y < 112; y++) for (int k = 0; k < 4; k++) px[y * w + x + k] = BLACK;
+        List<TextLine> ls = new ArrayList<>();
+        ls.add(new TextLine(new IRect(66, 86, 262, 116), "TEXT TOUCHING EDGE", 0)); // sağ kenar balon çizgisinin üstünde
+        List<Bubble> bs = BubbleDetector.detect(px, w, h, ls, true);
+        eq(1, bs.size(), "kenara taşan kutu: tek balon");
+        check(bs.get(0).closed, "kenara taşan OCR kutusunda balon yine kapalı bulunur");
+
+        // 2) Büyük balon, küçük yazı (bol boşluk)
+        int W2 = 900, H2 = 700;
+        int[] p2 = new int[W2 * H2];
+        java.util.Random rnd = new java.util.Random(3);
+        for (int i = 0; i < p2.length; i++) {
+            int v = 60 + rnd.nextInt(120);
+            p2[i] = 0xFF000000 | (v << 16) | (v << 8) | v;
+        }
+        ellipse2(p2, W2, H2, 450, 350, 380, 280, 3, WHITE, BLACK);
+        for (int x = 430; x < 470; x += 8) for (int y = 345; y < 357; y++) for (int k = 0; k < 3; k++) p2[y * W2 + x + k] = BLACK;
+        List<TextLine> l2 = new ArrayList<>();
+        l2.add(new TextLine(new IRect(428, 343, 472, 359), "hello?", 0));
+        List<Bubble> b2 = BubbleDetector.detect(p2, W2, H2, l2, true);
+        check(b2.size() == 1 && b2.get(0).closed, "büyük balonda küçük yazı: balon kapalı bulunur");
+        check(b2.get(0).region.w() > 600, "büyük balonun tamamı bölge: " + b2.get(0).region);
+
+        // 3) Beyaz zeminde kenarsız yazı: açık, ama çeviriye yer açılır
+        int[] p3 = new int[400 * 200];
+        Arrays.fill(p3, WHITE);
+        for (int x = 150; x < 250; x += 9) for (int y = 95; y < 110; y++) for (int k = 0; k < 3; k++) p3[y * 400 + x + k] = BLACK;
+        List<TextLine> l3 = new ArrayList<>();
+        l3.add(new TextLine(new IRect(148, 93, 252, 112), "LATER", 0));
+        List<Bubble> b3 = BubbleDetector.detect(p3, 400, 200, l3, true);
+        check(b3.size() == 1 && !b3.get(0).closed, "beyaz zeminde kenarsız yazı açık");
+        check(b3.get(0).layout.w() > 104 * 1.3, "açık yazıya yer açıldı: " + b3.get(0).layout);
+    }
+
+    static void ellipse2(int[] px, int W, int H, int cx, int cy, int rx, int ry, int border, int fill, int outline) {
+        for (int y = Math.max(0, cy - ry - border); y <= Math.min(H - 1, cy + ry + border); y++) {
+            for (int x = Math.max(0, cx - rx - border); x <= Math.min(W - 1, cx + rx + border); x++) {
+                double dx = (x - cx) / (double) rx, dy = (y - cy) / (double) ry;
+                double d = Math.sqrt(dx * dx + dy * dy);
+                double dOut = Math.sqrt(Math.pow((x - cx) / (double) (rx + border), 2) + Math.pow((y - cy) / (double) (ry + border), 2));
+                if (d <= 1.0) px[y * W + x] = fill;
+                else if (dOut <= 1.0) px[y * W + x] = outline;
+            }
+        }
     }
 
     static Bubble find(List<Bubble> bs, int x, int y) {

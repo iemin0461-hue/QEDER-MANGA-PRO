@@ -109,12 +109,60 @@ final class OcrEngine implements Closeable {
                 Rect r = l.getBoundingBox();
                 String s = l.getText();
                 if (r == null || s == null || s.trim().isEmpty()) continue;
-                if (TextNormalizer.isNoiseLine(s, script)) continue;
-                TextLine tl = new TextLine(new IRect(r.left, r.top, r.right, r.bottom), s, blockNo);
-                tl.vertical = cjk && TextLine.looksVertical(tl.box, s);
-                out.add(tl);
+                IRect box = new IRect(r.left, r.top, r.right, r.bottom);
+                boolean vertical = cjk && TextLine.looksVertical(box, s);
+                // Yan yana iki balondaki yazıyı OCR tek satır sanabilir: büyük kelime boşluğundan böl
+                List<TextLine> parts = vertical ? null : splitAtGaps(l, blockNo, cjk);
+                if (parts == null) {
+                    if (TextNormalizer.isNoiseLine(s, script)) continue;
+                    TextLine tl = new TextLine(box, s, blockNo);
+                    tl.vertical = vertical;
+                    out.add(tl);
+                } else {
+                    for (TextLine p : parts) if (!TextNormalizer.isNoiseLine(p.text, script)) out.add(p);
+                    blockNo++;
+                }
             }
             blockNo++;
+        }
+        return out;
+    }
+
+    /** Satırdaki kelimeler arasında satır yüksekliğinin 1.2 katından büyük boşluk varsa parçalar; yoksa null. */
+    private static List<TextLine> splitAtGaps(Text.Line l, int blockNo, boolean cjk) {
+        List<Text.Element> els = l.getElements();
+        Rect lr = l.getBoundingBox();
+        if (els == null || els.size() < 2 || lr == null) return null;
+        int lh = Math.max(1, lr.height());
+        List<List<Text.Element>> groups = new ArrayList<>();
+        List<Text.Element> cur = new ArrayList<>();
+        Rect prev = null;
+        for (Text.Element e : els) {
+            Rect er = e.getBoundingBox();
+            if (er == null) continue;
+            if (prev != null && er.left - prev.right > lh * 1.2f) {
+                groups.add(cur);
+                cur = new ArrayList<>();
+            }
+            cur.add(e);
+            prev = er;
+        }
+        if (!cur.isEmpty()) groups.add(cur);
+        if (groups.size() < 2) return null;
+        List<TextLine> out = new ArrayList<>();
+        int k = 0;
+        for (List<Text.Element> g : groups) {
+            IRect box = null;
+            StringBuilder sb = new StringBuilder();
+            for (Text.Element e : g) {
+                Rect er = e.getBoundingBox();
+                IRect ir = new IRect(er.left, er.top, er.right, er.bottom);
+                box = box == null ? ir : box.union(ir);
+                if (sb.length() > 0 && !cjk) sb.append(' ');
+                sb.append(e.getText());
+            }
+            if (box == null) continue;
+            out.add(new TextLine(box, sb.toString(), blockNo * 100 + 50 + k++));
         }
         return out;
     }

@@ -51,6 +51,7 @@ public final class BubbleDetector {
         int fg = 0xFF000000;
         int fill; // >0 kapalı balon kimliği, 0 açık
         int r = 3;
+        byte[] mask; // tüm sayfa aşındırılmış maskesi (açık yazı yerleşimi için)
     }
 
     static final class FillStats {
@@ -105,6 +106,7 @@ public final class BubbleDetector {
         Arrays.sort(order, (a, b) -> Long.compare(lines.get(b).box.area(), lines.get(a).box.area()));
 
         int nextId = 1;
+        Map<Integer, byte[]> masks = new HashMap<>();
         for (int oi = 0; oi < n; oi++) {
             LineInfo li = info[order[oi]];
             IRect box = li.line.box;
@@ -128,29 +130,51 @@ public final class BubbleDetector {
             if (found > 0) { li.fill = found; continue; }
             if (openHit) { li.fill = 0; continue; }
 
-            int ex = Math.max(size * 8, (int) (1.2 * Math.max(box.w(), box.h())));
-            IRect lim = box.expand(ex, ex).clamp(w, h);
-            byte[] ok = okMask(px, w, lim, li.bgLuma, r);
+            byte[] ok = pageMask(masks, px, w, h, li.bgLuma, r);
+            li.mask = ok;
             int id = nextId++;
-            FillStats fs = fill(ok, w, h, labels, q, sb, lim, id);
-            if (fs.seeds < 4) {
+            // Arama alanı önce yazı boyuna göre; balon bol boşluklu olabilir, sınıra çarparsa büyüt.
+            // OCR kutusu balon kenarına taşarsa genişletilmiş tohumlar dışarı düşer: ikinci denemede yalnız kutunun içi.
+            IRect[] seedBoxes = {sb, box.inset(1, 1)};
+            int ex0 = Math.max(size * 8, (int) (1.2 * Math.max(box.w(), box.h())));
+            FillStats fs = null;
+            boolean leaked = true;
+            seedLoop:
+            for (int si = 0; si < seedBoxes.length; si++) {
+                int ex = ex0;
+                for (int attempt = 0; attempt < 3; attempt++) {
+                    IRect lim = box.expand(ex, ex).clamp(w, h);
+                    fs = fillMask(ok, w, h, labels, q, seedBoxes[si], lim, id);
+                    if (fs.seeds < 4) break;
+                    int edgeSides = (fs.box.l == 0 ? 1 : 0) + (fs.box.t == 0 ? 1 : 0)
+                            + (fs.box.r == w ? 1 : 0) + (fs.box.b == h ? 1 : 0);
+                    IRect grown = fs.box.expand(r, r).clamp(w, h);
+                    boolean hardLeak = fs.touchLeak || edgeSides >= 2 || fs.area > (long) w * h * 6 / 10
+                            || !grown.contains(box, Math.max(2, size / 3));
+                    leaked = hardLeak || fs.touchLimit;
+                    if (!leaked) {
+                        fillBoxes.put(id, grown);
+                        break seedLoop;
+                    }
+                    boolean whole = lim.l == 0 && lim.t == 0 && lim.r == w && lim.b == h;
+                    if (hardLeak || whole) break;
+                    // Sınıra çarptı: etiketleri geri al, alanı büyütüp tekrar dene
+                    for (int k = 0; k < q.n; k++) labels[q.a[k]] = 0;
+                    ex = (int) (ex * 2.5);
+                }
+                if (si + 1 < seedBoxes.length) {
+                    for (int k = 0; k < q.n; k++) labels[q.a[k]] = 0;
+                    q.clear();
+                }
+            }
+            if (fs == null || fs.seeds < 4) {
                 for (int k = 0; k < q.n; k++) labels[q.a[k]] = 0;
                 li.fill = 0;
-                continue;
-            }
-            int edgeSides = (fs.box.l == 0 ? 1 : 0) + (fs.box.t == 0 ? 1 : 0)
-                    + (fs.box.r == w ? 1 : 0) + (fs.box.b == h ? 1 : 0);
-            IRect grown = fs.box.expand(r, r).clamp(w, h);
-            // İki kenara birden değen beyaz alan sayfa boşluğudur, balon değil
-            boolean leaked = fs.touchLimit || fs.touchLeak || edgeSides >= 2
-                    || fs.area > (long) w * h / 4
-                    || !grown.contains(box, Math.max(2, size / 3));
-            if (leaked) {
+            } else if (leaked) {
                 for (int k = 0; k < q.n; k++) labels[q.a[k]] = -id;
                 li.fill = 0;
             } else {
                 li.fill = id;
-                fillBoxes.put(id, grown);
             }
         }
 
@@ -197,7 +221,7 @@ public final class BubbleDetector {
             }
             boolean split = clusters.size() > 1;
             for (List<Integer> c : clusters) {
-                out.add(build(info, c, fill > 0 ? fillBoxes.get(fill) : null, split, w, h));
+                out.add(build(info, c, fill > 0 ? fillBoxes.get(fill) : null, split, w, h, masks, px));
             }
         }
 
@@ -211,7 +235,8 @@ public final class BubbleDetector {
         return out;
     }
 
-    private static Bubble build(LineInfo[] info, List<Integer> idx, IRect fillBox, boolean split, int w, int h) {
+    private static Bubble build(LineInfo[] info, List<Integer> idx, IRect fillBox, boolean split, int w, int h,
+                                Map<Integer, byte[]> masks, int[] px) {
         Bubble b = new Bubble();
         IRect tb = null;
         int[] sizes = new int[idx.size()];
@@ -259,9 +284,59 @@ public final class BubbleDetector {
             b.layout = lay.isEmpty() ? new IRect(tb) : lay;
         } else {
             b.region = tb.expand((int) (s * 0.3), (int) (s * 0.3)).clamp(w, h);
-            b.layout = tb.expand((int) (tb.w() * 0.12) + s * 2 / 5, (int) (tb.h() * 0.10) + s * 3 / 10).clamp(w, h);
+            IRect base = tb.expand((int) (tb.w() * 0.12) + s * 2 / 5, (int) (tb.h() * 0.10) + s * 3 / 10).clamp(w, h);
+            // Yazının etrafı düz zeminse (ör. beyaz arka plandaki kenarsız balon) Türkçe metne yer aç
+            byte[] m = pageMask(masks, px, w, h, b.bgLuma, b.fillR);
+            IRect grown = growFree(m, w, h, base, tb, s);
+            b.layout = grown;
+            b.region = b.region.union(grown);
         }
         return b;
+    }
+
+    /**
+     * Açık yazının yerleşim alanını, kenar şeritleri zemin rengindeyken (aşındırılmış maskede) dışa doğru büyütür.
+     * Büyüme yazı boyutunun ~%45'i ve satır boyunun birkaç katıyla sınırlı.
+     */
+    static IRect growFree(byte[] ok, int w, int h, IRect base, IRect tb, int s) {
+        IRect g = new IRect(base);
+        int step = Math.max(2, s / 3);
+        int maxX = (int) (tb.w() * 0.45) + s * 2, maxY = (int) (tb.h() * 0.6) + s * 2;
+        boolean[] stop = new boolean[4];
+        for (int it = 0; it < 40; it++) {
+            boolean any = false;
+            if (!stop[0] && base.l - (g.l - step) <= maxX && g.l - step >= 0 && freeStrip(ok, w, g.l - step, g.t, g.l, g.b)) { g.l -= step; any = true; } else stop[0] = true;
+            if (!stop[1] && (g.r + step) - base.r <= maxX && g.r + step <= w && freeStrip(ok, w, g.r, g.t, g.r + step, g.b)) { g.r += step; any = true; } else stop[1] = true;
+            if (!stop[2] && base.t - (g.t - step) <= maxY && g.t - step >= 0 && freeStrip(ok, w, g.l, g.t - step, g.r, g.t)) { g.t -= step; any = true; } else stop[2] = true;
+            if (!stop[3] && (g.b + step) - base.b <= maxY && g.b + step <= h && freeStrip(ok, w, g.l, g.b, g.r, g.b + step)) { g.b += step; any = true; } else stop[3] = true;
+            if (!any) break;
+        }
+        return g;
+    }
+
+    private static boolean freeStrip(byte[] ok, int w, int l, int t, int r, int b) {
+        int tot = 0, good = 0;
+        for (int y = t; y < b; y++) {
+            int row = y * w;
+            for (int x = l; x < r; x++) {
+                tot++;
+                if (ok[row + x] == 1) good++;
+            }
+        }
+        return tot > 0 && good >= tot * 0.97;
+    }
+
+    /** Sayfanın tamamı için, zemin parlaklığı kovası başına bir kez hesaplanan aşındırılmış maske. */
+    static byte[] pageMask(Map<Integer, byte[]> cache, int[] px, int w, int h, int bgL, int r) {
+        int bucket = Math.max(0, Math.min(31, bgL >> 3));
+        int key = bucket * 16 + r;
+        byte[] m = cache.get(key);
+        if (m == null) {
+            if (cache.size() >= 6) cache.clear(); // bellek sınırı
+            m = okMask(px, w, new IRect(0, 0, w, h), bucket * 8 + 4, r);
+            cache.put(key, m);
+        }
+        return m;
     }
 
     private static int median(int[] v) {
@@ -411,6 +486,43 @@ public final class BubbleDetector {
             }
         }
         return ok;
+    }
+
+    /** Tüm sayfa maskesiyle (indeks = piksel) lim içinde doldurma. */
+    static FillStats fillMask(byte[] ok, int w, int h, int[] labels, IntQueue q, IRect seedBox, IRect lim, int id) {
+        q.clear();
+        IRect sb = seedBox.intersect(lim);
+        for (int y = sb.t; y < sb.b; y++) {
+            for (int x = sb.l; x < sb.r; x++) {
+                int p = y * w + x;
+                if (labels[p] == 0 && ok[p] == 1) {
+                    labels[p] = id;
+                    q.add(p);
+                }
+            }
+        }
+        FillStats fs = new FillStats();
+        fs.seeds = q.n;
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = -1, maxY = -1;
+        int hTop = lim.t > 0 ? lim.t : -1, hBot = lim.b < h ? lim.b - 1 : -1;
+        int hLeft = lim.l > 0 ? lim.l : -1, hRight = lim.r < w ? lim.r - 1 : -1;
+        int head = 0;
+        while (head < q.n) {
+            int p = q.a[head++];
+            int x = p % w, y = p / w;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+            if (x == hLeft || x == hRight || y == hTop || y == hBot) fs.touchLimit = true;
+            if (x > lim.l) visit(ok, labels, q, p - 1, p - 1, id, fs);
+            if (x < lim.r - 1) visit(ok, labels, q, p + 1, p + 1, id, fs);
+            if (y > lim.t) visit(ok, labels, q, p - w, p - w, id, fs);
+            if (y < lim.b - 1) visit(ok, labels, q, p + w, p + w, id, fs);
+        }
+        fs.area = q.n;
+        fs.box = maxX < 0 ? new IRect(seedBox) : new IRect(minX, minY, maxX + 1, maxY + 1);
+        return fs;
     }
 
     /** seedBox içindeki ok piksellerinden başlayıp lim içinde 4-komşu doldurma. Ziyaret edilenler q'da kalır. */

@@ -10,8 +10,8 @@ android {
         applicationId 'com.qeder.baloncuk'
         minSdk 24
         targetSdk 35
-        versionCode 3
-        versionName '1.1.0'
+        versionCode 4
+        versionName '1.2.0'
     }
 
     // Sabit imza: GitHub derlemesi anahtarı önbellekten getirir (BALONCUK_KEYSTORE).

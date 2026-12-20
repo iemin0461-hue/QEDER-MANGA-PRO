@@ -644,6 +644,12 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
             mapPaint.setStrokeWidth(isSel ? 5f : 3f);
             c.drawRect(dst.left + g.l * sx, dst.top + g.t * sy, dst.left + g.r * sx, dst.top + g.b * sy, mapPaint);
             if (map) {
+                // OCR'ın okuduğu satırlar (ince mavi): balon kaçtıysa sebep OCR mı algılama mı görünsün
+                mapPaint.setColor(0xFF33AAFF);
+                mapPaint.setStrokeWidth(1.5f);
+                for (TextLine t : b.lines) {
+                    c.drawRect(dst.left + t.box.l * sx, dst.top + t.box.t * sy, dst.left + t.box.r * sx, dst.top + t.box.b * sy, mapPaint);
+                }
                 String label = "#" + k + (b.sfx ? " SFX" : b.credit ? " filigran" : b.skip ? " atla" : "");
                 c.drawText(label, dst.left + g.l * sx + 4, dst.top + g.t * sy + mapText.getTextSize(), mapText);
             }
@@ -790,7 +796,7 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
         updateChips();
         view.invalidate();
         if (prefs.showMap()) {
-            Toast.makeText(this, "Yeşil: kapalı balon • Turuncu: balonsuz yazı • Gri: filigran", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Yeşil: balon • Turuncu: balonsuz yazı • Gri: filigran • Mavi ince: OCR'ın okuduğu satır", Toast.LENGTH_LONG).show();
         }
     }
 
