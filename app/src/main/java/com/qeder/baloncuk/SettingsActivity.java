@@ -62,7 +62,7 @@ public final class SettingsActivity extends Activity {
 
         section("Okuma");
         spinner("Okuma yönü", "read_mode", Prefs.MODE_AUTO,
-                new String[]{"Otomatik (uzun şerit → dikey, Korece/Çince → soldan sağa, diğerleri manga)", "Sağdan sola (manga)",
+                new String[]{"Otomatik (uzun şerit → dikey, Korece → soldan sağa, diğerleri manga)", "Sağdan sola (manga)",
                         "Soldan sağa (çizgi roman)", "Dikey kaydırma (webtoon)"},
                 new String[]{Prefs.MODE_AUTO, Prefs.MODE_RTL, Prefs.MODE_LTR, Prefs.MODE_WEBTOON});
         spinner("Sayfa sığdırma", "fit", "screen", new String[]{"Ekrana sığdır", "Genişliğe sığdır"},

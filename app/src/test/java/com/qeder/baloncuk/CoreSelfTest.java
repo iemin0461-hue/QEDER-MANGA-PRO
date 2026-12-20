@@ -131,6 +131,13 @@ public final class CoreSelfTest {
         eq(ScriptDetector.ZH, ScriptDetector.pickCjk("所以呢而且这个人还", "", "所以呢而且这个人还"), "Çince işaret karakterleri");
         eq(ScriptDetector.JA, ScriptDetector.pickCjk("秋穂のやつ、ヤバいんだよ！", "", "秋穂的家伙"), "hiraganalı metin Japonca");
         eq(ScriptDetector.JA, ScriptDetector.pickCjk("何で急にクラスの陽キャが私に…", "", "何急陽私"), "Japonca kanji + kana");
+        // Kullanıcının v1.4 hatası: Korece tanıyıcı Çince sayfayı uydurma Hangul okudu, Korece seçilmişti
+        String zhPage = "和秋穗的不一样连振动棒的尺寸都比不了啊是个废物小鸡鸡啊我第一次见到这么小的那种小鸡鸡就算了吧话说啊这之后就";
+        eq(ScriptDetector.ZH, ScriptDetector.pickCjk("和秋穂的不一样连振动棒的尺寸都比不了", "화추덩의부일양련진동봉의척촌도비부료아시개폐물소계계아아제일차견도저마소적", zhPage),
+                "uydurma Hangul'a rağmen Çince seçilir");
+        eq(ScriptDetector.ZH, ScriptDetector.pickCjk("隔日秋穗家伙很糟糕", "격일추수가화흔조고격일추수", "隔日秋穗家伙很糟糕", true),
+                "dikey sütun varsa Korece seçilmez");
+        eq(ScriptDetector.KO, ScriptDetector.pickCjk("イロ", "오늘은 날씨가 정말 좋네요 우리 같이 가요", "今日", false), "gerçek Korece hâlâ Korece");
         eq("ja", ScriptDetector.langForScript(ScriptDetector.JA), "alfabe->dil");
         eq(ScriptDetector.KO, ScriptDetector.scriptForLang("ko"), "dil->alfabe");
         eq(ScriptDetector.LATIN, ScriptDetector.scriptForLang("es"), "İspanyolca Latin");

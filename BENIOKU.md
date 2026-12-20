@@ -35,6 +35,9 @@ yazıyı silip Türkçesini balonun içine yazar. OCR ve çeviri **telefonun iç
   (telefon OCR'ı dikey yazıyı okuyamıyordu). Çince/Japonca ayrımı (hiragana ve Çinceye özgü karakterler),
   yüz/çizim gibi yazı olmayan bölgeleri OCR'dan önce eleme, beyaz hâreli balonsuz yazıda temiz silme,
   yan yana sütunları tek cümle yapma; dil kararsızsa Latin çöpünü çevirmeme
+- **v1.5:** Çince sayfanın Korece sanılması düzeltildi (dikey sütun varsa Korece dışlanır, Çinceye özgü karakterler
+  önce bakılır); dil rozetine dokunup bölümün dilini tek dokunuşla seçme; dikey satırda noktalama ve ilk karakter düzeltmeleri;
+  Çince çeviriler sağdan sola okunur
 - **🩺 Tanı (v1.1):** ⋮ menüsünde veya durum yazısına dokununca; dil, model durumu, motor, OCR/balon sayıları ve hata sebebi
 - Arka planda önden çeviri, "tüm bölümü çevir", çeviriler kaydedilir (tekrar açınca anında gelir)
 

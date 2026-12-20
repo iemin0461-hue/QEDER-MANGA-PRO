@@ -54,17 +54,28 @@ public final class ScriptDetector {
      * Korece sayfada az ve dağınık kana üretir. Kana yoksa ama Han çoksa Çince.
      */
     public static String pickCjk(String jaText, String koText, String zhText) {
+        return pickCjk(jaText, koText, zhText, false);
+    }
+
+    /**
+     * @param verticalSeen sayfada dikey yazı sütunları görüldü mü (Korece manhwa yataydır: o zaman Korece değildir)
+     */
+    public static String pickCjk(String jaText, String koText, String zhText, boolean verticalSeen) {
         Counts ja = count(jaText), ko = count(koText), zh = count(zhText);
-        if (ko.hangul >= 6 && ko.hangul >= ja.kana() * 1.5 && ko.hangul * 2 >= ko.letters) return KO;
-        // Çince/Japonca ayrımı: Çincede hiragana yoktur; Japonca 这们么吗呢说还… kullanmaz
         String both = (zhText == null ? "" : zhText) + (jaText == null ? "" : jaText);
         int zm = zhMarkers(both);
-        if (zm >= 2 && ja.hira < 2 && zm >= ja.hira) return ZH;
+        // 1) Hiragana Japonca'yı kesin gösterir (Çince/Korece'de yoktur)
+        if (ja.hira >= 3 && ja.hira * 2 >= zm) return JA;
+        // 2) Çinceye özgü sık karakterler (这们么吗呢说还…): Korece tanıyıcı Çince'yi uydurma Hangul'a çevirse bile
+        if (zm >= 3 && ja.hira < 2 && zm >= Math.max(zh.han, ja.han) * 0.05) return ZH;
+        // 3) Korece: yalnız dikey yazı yoksa ve Hangul baskınsa
+        if (!verticalSeen && ko.hangul >= 6 && ko.hangul >= ja.kana() * 1.5 && ko.hangul * 2 >= ko.letters) return KO;
         if (ja.hira >= 2 && ja.hira * 2 >= zm) return JA;
+        if (zm >= 2 && ja.hira < 2) return ZH;
         if (ja.kana() >= 4 && (ja.kana() + ja.han) * 2 >= ja.letters) return JA;
         if (zh.han >= 6 && ja.kana() < 3 && zh.han * 2 >= zh.letters) return ZH;
         if (ja.han >= 6 && ja.han * 2 >= ja.letters) return JA;
-        if (ko.hangul >= 4) return KO;
+        if (!verticalSeen && ko.hangul >= 4) return KO;
         return null;
     }
 

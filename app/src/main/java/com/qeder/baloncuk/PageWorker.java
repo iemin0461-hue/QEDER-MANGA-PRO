@@ -147,6 +147,19 @@ final class PageWorker {
         PageResult.deleteTree(PageResult.dir(filesDir, host.chapter().key));
     }
 
+    /** Kullanıcı bu bölümün dilini elle seçti: kilitle ve bölümü baştan işle. */
+    void forceLanguage(String script, String lang) {
+        generation++;
+        ocr.resetLanguage();
+        ocr.setKnownLanguage(script, lang);
+        synchronized (lock) {
+            for (int i = 0; i < results.length; i++) results[i] = null;
+            pending.clear();
+        }
+        retries.clear();
+        PageResult.deleteTree(PageResult.dir(filesDir, host.chapter().key));
+    }
+
     void forget(int i) {
         if (i < 0 || i >= results.length) return;
         generation++;

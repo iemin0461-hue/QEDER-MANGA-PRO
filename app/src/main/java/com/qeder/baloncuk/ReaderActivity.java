@@ -380,9 +380,10 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
         else if (Prefs.MODE_LTR.equals(m)) vm = ReaderView.LTR;
         else if (Prefs.MODE_WEBTOON.equals(m)) vm = ReaderView.WEBTOON;
         else {
-            // Otomatik: uzun şerit -> webtoon; Korece/Çince -> soldan sağa; diğerleri manga (sağdan sola)
+            // Otomatik: uzun şerit -> webtoon; Korece (manhwa) -> soldan sağa; diğerleri manga (sağdan sola).
+            // Çince çoğunlukla Japon mangasının çevirisidir (dikey yazı): sağdan sola kalır.
             if (chapter != null && chapter.hasSlices) vm = ReaderView.WEBTOON;
-            else if ("ko".equals(lang) || "zh".equals(lang)) vm = ReaderView.LTR;
+            else if ("ko".equals(lang)) vm = ReaderView.LTR;
             else vm = ReaderView.RTL;
         }
         rtl = vm != ReaderView.LTR;
@@ -489,8 +490,7 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
             if (persist) lib.touch(spec, currentPage, chapter.count(), lg);
             if (fresh && changed) {
                 Toast.makeText(this, "Dil algılandı: " + Ui.langName(lg) + " → Türkçe", Toast.LENGTH_SHORT).show();
-                if (Prefs.MODE_AUTO.equals(prefs.readMode()) && view.getMode() == ReaderView.RTL
-                        && ("ko".equals(lg) || "zh".equals(lg))) {
+                if (Prefs.MODE_AUTO.equals(prefs.readMode()) && view.getMode() == ReaderView.RTL && "ko".equals(lg)) {
                     int cur = view.getCurrent();
                     applyMode();
                     view.setPage(cur);
@@ -835,14 +835,47 @@ public final class ReaderActivity extends Activity implements ReaderView.Listene
 
     private void showLangMenu(View anchor) {
         PopupMenu pm = new PopupMenu(this, anchor);
-        pm.getMenu().add(0, 1, 0, "Dili yeniden algıla");
-        pm.getMenu().add(0, 2, 0, "Kaynak dili ayarlardan seç…");
+        pm.getMenu().add(0, 1, 0, "🔄 Otomatik algıla (baştan)");
+        pm.getMenu().add(0, 2, 0, "🇨🇳 Çince");
+        pm.getMenu().add(0, 3, 0, "🇯🇵 Japonca");
+        pm.getMenu().add(0, 4, 0, "🇰🇷 Korece");
+        pm.getMenu().add(0, 5, 0, "🇬🇧 İngilizce");
+        pm.getMenu().add(0, 6, 0, "Diğer dil… (Ayarlar)");
         pm.setOnMenuItemClickListener(it -> {
-            if (it.getItemId() == 1) redetect();
-            else startActivity(new Intent(this, SettingsActivity.class));
+            switch (it.getItemId()) {
+                case 1: redetect(); break;
+                case 2: forceChapterLanguage("zh"); break;
+                case 3: forceChapterLanguage("ja"); break;
+                case 4: forceChapterLanguage("ko"); break;
+                case 5: forceChapterLanguage("en"); break;
+                default: startActivity(new Intent(this, SettingsActivity.class)); break;
+            }
             return true;
         });
         pm.show();
+    }
+
+    /** Otomatik algılama yanılırsa: bu bölümün dilini elle seç ve baştan çevir. */
+    private void forceChapterLanguage(String lg) {
+        if (worker == null || chapter == null) return;
+        if (!"auto".equals(prefs.srcLang())) {
+            prefs.put("src_lang", "auto"); // bölüm seçimi geçerli olsun diye genel sabit dili kaldır
+            transSig = prefs.translationSig();
+            worker.onPrefsChanged();
+        }
+        String sc = com.qeder.baloncuk.core.ScriptDetector.scriptForLang(lg);
+        worker.forceLanguage(sc, lg);
+        lib.saveLang(chapter.key, sc, lg);
+        script = sc;
+        lang = lg;
+        updateLangBadge();
+        clearTranslated();
+        onPageChanged(view.getCurrent());
+        if (persist) lib.touch(spec, view.getCurrent(), chapter.count(), lg);
+        setStatus("Dil " + Ui.langName(lg) + " yapıldı, sayfalar yeniden çevriliyor…");
+        int cur = view.getCurrent();
+        applyMode();
+        view.setPage(cur);
     }
 
     private void showModeMenu(View anchor) {

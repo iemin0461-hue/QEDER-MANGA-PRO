@@ -225,7 +225,7 @@ final class OcrEngine implements Closeable {
             if (big != b) b.recycle();
             b = big;
         }
-        String text = recognizeLine(b, script);
+        String text = VerticalText.fixPunctuation(recognizeLine(b, script));
         b.recycle();
         if (ScriptDetector.cjkChars(text) < Math.max(1, cells * 0.4)) return null;
         Vro v = new Vro();
@@ -326,7 +326,34 @@ final class OcrEngine implements Closeable {
         if (jl == null) jl = recognize(bmp, ScriptDetector.JA);
         List<TextLine> kl = recognize(bmp, ScriptDetector.KO);
         List<TextLine> zl = recognize(bmp, ScriptDetector.ZH);
-        String pick = ScriptDetector.pickCjk(joinAll(jl), joinAll(kl), joinAll(zl));
+        // Sayfada dikey yazı sütunu var mı (OCR'sız, ucuz): varsa Korece olamaz (manhwa yataydır)
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        int[] px = new int[w * h];
+        bmp.getPixels(px, 0, w, 0, 0, w, h);
+        List<BubbleFinder.Candidate> cands = BubbleFinder.find(px, w, h, Collections.emptyList(), 30);
+        int verticalCols = 0;
+        for (BubbleFinder.Candidate c : cands) {
+            List<VerticalText.Column> cols = VerticalText.columns(px, w, h, c.region, c.meanLuma);
+            if (cols != null && VerticalText.textScore(cols) >= 0.6) verticalCols++;
+        }
+        boolean verticalSeen = verticalCols >= 2;
+        String pick = ScriptDetector.pickCjk(joinAll(jl), joinAll(kl), joinAll(zl), verticalSeen);
+        if (pick != null && verticalSeen && !ScriptDetector.KO.equals(pick)) {
+            // Dikey sayfada tam sayfa OCR bozuk okur: Çince/Japonca kararını yatay dizilmiş balonlarla doğrula
+            StringBuilder zhS = new StringBuilder(), jaS = new StringBuilder();
+            int tried = 0;
+            for (BubbleFinder.Candidate c : cands) {
+                if (tried >= 3) break;
+                Vro vz = readVertical(px, w, h, c.region, c.meanLuma, ScriptDetector.ZH);
+                if (vz == null) continue;
+                tried++;
+                zhS.append(vz.text);
+                Vro vj = readVertical(px, w, h, c.region, c.meanLuma, ScriptDetector.JA);
+                if (vj != null) jaS.append(vj.text);
+            }
+            String vp = ScriptDetector.pickCjk(jaS.toString(), "", zhS.toString(), true);
+            if (vp != null) pick = vp;
+        }
         if (pick != null) {
             res.script = pick;
             res.lang = ScriptDetector.langForScript(pick);
@@ -340,12 +367,9 @@ final class OcrEngine implements Closeable {
         }
         // Dikey Çince/Japonca: OCR sütunları okuyamamış olabilir. Balonları bulup karakterleri yatay dizerek dene.
         if (!ScriptDetector.latinLooksReal(latText)) {
-            int w = bmp.getWidth(), h = bmp.getHeight();
-            int[] px = new int[w * h];
-            bmp.getPixels(px, 0, w, 0, 0, w, h);
             StringBuilder zhS = new StringBuilder(), jaS = new StringBuilder();
             int tried = 0;
-            for (BubbleFinder.Candidate c : BubbleFinder.find(px, w, h, Collections.emptyList(), 12)) {
+            for (BubbleFinder.Candidate c : cands) {
                 if (tried >= 4) break;
                 Vro vz = readVertical(px, w, h, c.region, c.meanLuma, ScriptDetector.ZH);
                 if (vz == null) continue;
@@ -354,7 +378,7 @@ final class OcrEngine implements Closeable {
                 Vro vj = readVertical(px, w, h, c.region, c.meanLuma, ScriptDetector.JA);
                 if (vj != null) jaS.append(vj.text);
             }
-            String vp = ScriptDetector.pickCjk(jaS.toString(), "", zhS.toString());
+            String vp = ScriptDetector.pickCjk(jaS.toString(), "", zhS.toString(), true);
             if (vp == null && ScriptDetector.cjkChars(zhS.toString()) >= 4) vp = ScriptDetector.ZH;
             if (vp != null) {
                 res.script = vp;

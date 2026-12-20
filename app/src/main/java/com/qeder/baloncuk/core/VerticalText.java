@@ -222,7 +222,7 @@ public final class VerticalText {
                 }
                 double dens = inkPx / (double) Math.max(1, r.area());
                 boolean widthOk = c.box.w() >= medW * 0.6 && c.box.w() <= medW * 1.6;
-                if (asp >= 0.3 && asp <= 1.55 && dens >= 0.07 && dens <= 0.75 && widthOk) good++;
+                if (asp >= 0.55 && asp <= 1.55 && dens >= 0.07 && dens <= 0.75 && widthOk) good++; // yatay kısa satırlar (asp~0.4) dikey sayılmasın
             }
         }
         if (total < 2) return 0;
@@ -242,41 +242,69 @@ public final class VerticalText {
      * (gri tonuyla) çizilir; hücreye taşan çizim/doku parçaları atılır, böylece OCR temiz satır görür.
      */
     public static Strip strip(int[] px, int w, List<Column> cols, int bgUnused) {
-        int maxH = 1, totalW = 0, count = 0;
+        // Her hücrenin yalnız mürekkep kısmını sıkı kırp; boş hücreleri at (dikey "…" boşluk üretmesin)
+        List<int[]> boxes = new ArrayList<>(); // l,t,r,b (sayfa) + hücre indeksi için kolon/hücre
+        List<byte[]> masks = new ArrayList<>();
+        List<IRect> cellsOf = new ArrayList<>();
+        int maxH = 1, maxColW = 1;
+        for (Column c : cols) maxColW = Math.max(maxColW, c.box.w());
         for (Column c : cols) {
-            for (IRect r : c.cells) {
-                maxH = Math.max(maxH, r.h());
-                totalW += r.w();
-                count++;
-            }
-        }
-        int gap = Math.max(1, maxH / 10), margin = Math.max(8, maxH * 2 / 3);
-        Strip s = new Strip();
-        s.w = margin * 2 + totalW + gap * Math.max(0, count - 1);
-        s.h = maxH + margin * 2;
-        s.px = new int[s.w * s.h];
-        Arrays.fill(s.px, 0xFFFFFFFF);
-        int x0 = margin;
-        for (Column c : cols) {
-            IRect a = c.area;
-            int aw = a.w();
             for (IRect r : c.cells) {
                 byte[] keep = cellInk(c, r);
-                int y0 = margin + (maxH - r.h()) / 2;
+                int l = r.w(), t = r.h(), rr = -1, bb = -1;
                 for (int y = 0; y < r.h(); y++) {
                     for (int x = 0; x < r.w(); x++) {
                         if (keep[y * r.w() + x] == 0) continue;
-                        int v = BubbleDetector.luma(px[(r.t + y) * w + r.l + x]);
-                        // Beyaz zeminli balonda yazı koyu; koyu kutuda açık: ikisini de koyu yazıya çevir
-                        int lum = Math.min(v, 255 - v) < 0 ? 0 : (v > 127 ? 255 - v : v);
-                        lum = Math.min(110, lum);
-                        s.px[(y0 + y) * s.w + x0 + x] = 0xFF000000 | (lum << 16) | (lum << 8) | lum;
+                        if (x < l) l = x;
+                        if (x > rr) rr = x;
+                        if (y < t) t = y;
+                        if (y > bb) bb = y;
                     }
                 }
-                x0 += r.w() + gap;
+                if (rr < 0) continue; // boş hücre
+                int iw = rr + 1 - l, ih = bb + 1 - t;
+                boolean small = iw < r.w() * 0.55 && ih < r.h() * 0.55;
+                // Normal karakter: eşit genişlikli kutu (basılı CJK gibi); yalnız noktalama sıkı kırpılır
+                boxes.add(new int[]{l, t, rr + 1, bb + 1});
+                masks.add(keep);
+                cellsOf.add(r);
+                maxH = Math.max(maxH, r.h());
             }
         }
+        int gap = Math.max(2, maxColW / 8), margin = Math.max(8, maxH * 2 / 3), marginX = Math.max(14, maxH * 6 / 5);
+        int totalW = 0;
+        for (int[] b : boxes) totalW += b[2] - b[0];
+        Strip s = new Strip();
+        s.w = marginX * 2 + totalW + gap * Math.max(0, boxes.size() - 1);
+        s.h = maxH + margin * 2;
+        s.px = new int[s.w * s.h];
+        Arrays.fill(s.px, 0xFFFFFFFF);
+        int x0 = marginX;
+        for (int i = 0; i < boxes.size(); i++) {
+            int[] b = boxes.get(i);
+            byte[] keep = masks.get(i);
+            IRect r = cellsOf.get(i);
+            int bw = b[2] - b[0], bh = b[3] - b[1];
+            // Dikey konum: hücre içindeki yerini koru (noktalama satırın altında/ortasında kalsın)
+            int y0 = margin + (maxH - r.h()) / 2;
+            for (int y = b[1]; y < b[3]; y++) {
+                for (int x = b[0]; x < b[2]; x++) {
+                    if (keep[y * r.w() + x] == 0) continue;
+                    int v = BubbleDetector.luma(px[(r.t + y) * w + r.l + x]);
+                    int lum = v > 127 ? 255 - v : v; // koyu zeminde açık yazıyı da koyuya çevir
+                    lum = Math.min(110, lum);
+                    s.px[(y0 + y) * s.w + x0 + (x - b[0])] = 0xFF000000 | (lum << 16) | (lum << 8) | lum;
+                }
+            }
+            x0 += bw + gap;
+        }
         return s;
+    }
+
+    /** Yatay dizilince dikey üç nokta "︙" iki nokta üst üste gibi okunur: düzelt. */
+    public static String fixPunctuation(String t) {
+        if (t == null) return null;
+        return t.replaceAll("[：:︙；;]+", "…").replaceAll("…{2,}", "……").replace('\u3000', ' ').trim();
     }
 
     /**

@@ -80,7 +80,7 @@ final class Prefs {
     /** Çeviri sonucunu etkileyen ayarların imzası (değişirse kayıtlı çeviriler geçersiz). */
     String translationSig() {
         // "ocr4": dikey CJK okuma ve dil algılama değişti, eski sayfa sonuçları yeniden işlensin
-        String s = "ocr4|" + engine() + "|" + ("gemini".equals(engine()) ? geminiModel() : "") + "|" + srcLang() + "|" + sfx()
+        String s = "ocr5|" + engine() + "|" + ("gemini".equals(engine()) ? geminiModel() : "") + "|" + srcLang() + "|" + sfx()
                 + "|" + deepScan()
                 + "|" + skipCredits() + "|" + upper() + "|" + glossary().hashCode();
         return Integer.toHexString(s.hashCode());
